@@ -1,7 +1,8 @@
 import {clamp,dist,sight,random} from './world.js'
 import {metre} from './scale.js'
 import {station} from './transport.js'
-import {loadout} from './soldiers.js'
+import {loadout,smallShot} from './soldiers.js'
+import {nearMiss} from './posture.js'
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const bearing=(v,p)=>wrap(v.yaw-Math.atan2(p.z-v.z,p.x-v.x))
@@ -78,23 +79,27 @@ export function mountedFire(v,dt,game,hit,fx,sound){
     const p=w.rider,r=w.rng
     if(mg){
       v.belt--
-      if(!w.burst)w.burst=4+Math.floor(r()*4)
+      if(!w.burst){
+        w.burst=4+Math.floor(r()*4)
+        sound('heavy',origin,Math.min(w.burst,v.belt+1))
+      }
       w.burst--
       w.cd=w.burst>0?.115:.82+r()*.58
     }else{
       p.ammo--
+      sound('shot',origin)
       w.cd=(p.slot===3?2.65:1.05)+r()*.56
     }
     w.shotAt=game.time
-    fx(origin,'shot',.105,{tx:victim.x,tz:victim.z,tank:false,shooter:w})
-    sound('shot',origin)
     const chance=(mg?.59:.78)+Math.min(.1,p.xp*.003)-.18*distance/v.range-(v.moving?.21:0)
-    if(r()<chance*(victim.prone?.72:1)){
+    const success=r()<chance*(victim.prone?.72:1)
+    smallShot(fx,origin,w,victim,success,mg,game.time)
+    if(success){
       hit(victim.unit,(mg?5.8:p.slot===3?9:3.65)*(.9+.2*r()),v,victim)
       p.xp+=victim.hp?1:5
     }else{
       victim.stress=Math.min(1,victim.stress+.1)
-      victim.underFire=game.time+2;victim.lastThreat=v
+      nearMiss(victim,v,game.time)
     }
   }
 }

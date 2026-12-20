@@ -69,8 +69,8 @@ export function heightGrid(W,H){
   function foundations(houses){
     for(const {x,z,w,h} of houses){
       const base=level[index(x,z)]
-      around(x,z,50,(k,u,v)=>{
-        const weight=ease((Math.max(Math.abs(u)-w/2,Math.abs(v)-h/2)-5)/23)
+      around(x,z,Math.max(w,h)/2+29,(k,u,v)=>{
+        const weight=ease((Math.max(Math.abs(u)-w/2,Math.abs(v)-h/2)-6)/14)
         level[k]=base+(level[k]-base)*weight
       })
     }

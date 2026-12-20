@@ -1,3 +1,4 @@
+import {mouthWidth,mouthRise} from './trench-line.js'
 import * as T from 'three'
 import {altitude,random} from './world.js'
 import {wear} from './patina.js'
@@ -48,7 +49,7 @@ const boards=weathered(timberMaps,false),posts=weathered(barkMaps,true)
 const plank=new T.BoxGeometry(1,1,1,3,1,7)
 const trunk=new T.CylinderGeometry(.44,.52,1,12,2)
 
-// Bake the irregular pieces into two meshes per bay, with hard edges on
+// Bake the irregular pieces into two meshes per line, with hard edges on
 // split ends. All faces sharing a cut use the same fracture profile.
 function batch(b,originY,template,material){
   const pos=[],uv=[],colors=[],surface=[],indices=[]
@@ -58,7 +59,8 @@ function batch(b,originY,template,material){
     for(const i of template.index.array)indices.push(first+i)
     for(let i=0;i<p.count;i++){
       const [x,h,z,u,v,shade,cut]=deform(p.getX(i),p.getY(i),p.getZ(i),n.getX(i),n.getY(i))
-      pos.push(x,altitude(b.x+x,b.z+z)-originY+h,z)
+      const dx=x+b.xAt(b.z+z)-b.x
+      pos.push(dx,altitude(b.x+dx,b.z+z)-originY+h,z)
       uv.push(u,v);surface.push(h,cut)
       colors.push(tint.r*shade*255,tint.g*shade*255,tint.b*shade*255)
     }
@@ -77,14 +79,14 @@ function batch(b,originY,template,material){
   return {add,finish}
 }
 
-export function trenchWood(group,b,previous,nail){
+export function trenchWood(group,b,nail){
   const r=random(Math.round(971*b.x+4723*b.z)),vary=a=>(r()*2-1)*a
   const planks=batch(b,group.position.y,plank,boards)
   const logs=batch(b,group.position.y,trunk,posts)
   const wood=[0xe0c29b,0xcac0aa,0xb69375,0xe6d4ae,0xb8b3a0,0xd5af89]
   const tint=()=>new T.Color(wood[Math.floor(r()*wood.length)]).multiplyScalar(.77+vary(.21))
   const point=new T.Vector3(),rotation=new T.Euler()
-  function board(x,y,z,length,width,thickness,yaw,roll,pitch,broken=0,fasten=false){
+  function board(x,y,z,length,width,thickness,yaw,roll,pitch,broken=0,fasten=false,wall=0){
     const u=.117+.111*Math.floor(r()*8),v=r(),bow=vary(.105),twist=vary(.18)
     const cuts=Array.from({length:8},()=>r()**1.5)
     const depth=Math.min(.81,length*.35)
@@ -101,7 +103,7 @@ export function trenchWood(group,b,previous,nail){
       const across=c*(1+.059*Math.sin(a*12+v*19))
       const q=place(along,h,across)
       const shade=(ny<0 ? .48 : ny>0 ? 1 : .71)*(1-.26*Math.abs(c))
-      return [x+q.x,y+q.y,z+q.z,u+(c+h*.2)*.092,v+along*length*.14,shade,split?(nx?1:.39):0]
+      return [x+q.x+wall*mouthWidth(b,wall,z+q.z),y+q.y,z+q.z,u+(c+h*.2)*.092,v+along*length*.14,shade,split?(nx?1:.39):0]
     })
     if(fasten)for(const side of [-1,1]){
       if(r()<.15)continue
@@ -110,6 +112,8 @@ export function trenchWood(group,b,previous,nail){
     }
   }
   function post(x,z,height,diameter,side,brace){
+    x+=side*mouthWidth(b,side,z)
+    height*=mouthRise(b,z)
     const u=r(),v=r(),lean=vary(.21),drift=vary(.19),bent=vary(.11)
     const snapped=r()<(brace ? .24 : .31),slant=vary(.29)
     const cuts=Array.from({length:12},()=>snapped?r()**1.6*height*.43:r()*.055)
@@ -131,10 +135,15 @@ export function trenchWood(group,b,previous,nail){
 
   // Duckboards settle independently. A snapped tread has two splintered
   // ends, one still fixed in place and the other sinking into the mud.
-  for(let start=-14.55;start<14.2;){
+  for(let start=-b.end-.88;start<b.end+.55;){
     const step=.98+vary(.18),z=start+step*.5,w=step-.075-r()*.076
     start+=step
-    const x=.19*b.face+vary(.27),y=.29+vary(.052),length=4.6+vary(.56)
+    const entry=1-T.MathUtils.smoothstep(b.end-Math.abs(z),-1.15,3.6)
+    const x=.19*b.face+vary(.27+entry*.48),y=.29+vary(.052)-.36*entry,length=4.6+vary(.56)-entry*1.35
+    if(entry>.32){
+      board(x,y,z,length,w,.2,vary(.27),vary(.18),vary(.07),r()<.5?-1:1)
+      continue
+    }
     if(r()<.18){
       const split=vary(.69)
       for(const side of [-1,1]){
@@ -146,26 +155,21 @@ export function trenchWood(group,b,previous,nail){
   for(const side of [-1,1]){
     const front=side===b.face
     for(let row=0;row<(front?4:2);row++){
-      for(let start=-15;start<14.5;){
-        const length=15-start<7.6?15-start:4.9+r()*1.96
+      const end=b.end-(front?1.42:1.98)-row*(front?.86:1.28)+vary(.26)
+      for(let start=-end;start<end-.5;){
+        const length=end-start<7.6?end-start:4.9+r()*1.96
         board(side*(3.68+vary(.065)),.25+row*.52+vary(.048),start+length*.5,
-          length,.49+vary(.042),.396,-Math.PI/2+vary(.023),side*Math.PI/2+vary(.13),vary(.033),
-          r()<.29?(r()<.5?-1:1):0)
+          length+.1,.51+vary(.042),.396,-Math.PI/2+vary(.023),side*Math.PI/2+vary(.13),vary(.033),
+          start===-end?-1:start+length>=end-.01?1:r()<.29?(r()<.5?-1:1):0,false,side)
         start+=length
       }
     }
-    for(let j=-12;j<=12;j+=4)post(side*(3.11+vary(.085)),j+vary(.43),(front?2.38:1.28)+vary(.23),.72+vary(.12),side,true)
-    for(let j=-13;j<=13;j++)post(side*(4.22+vary(.09)),j+vary(.09),(front?2.21:1.18)+vary(front ? .2 : .29),1+vary(.14),side,false)
-  }
-  for(const p of previous){
-    if(p.face!==b.face||Math.abs(b.z-p.z)!==30||Math.abs(b.x-p.x)>12)continue
-    const dx=p.x-b.x,z=(p.z-b.z)/2
-    for(let i=0;i<Math.abs(dx);i++)board(Math.sign(dx)*i,.31+vary(.04),z+vary(.17),4.5+vary(.39),.87,.21,
-      -Math.PI/2+vary(.079),vary(.13),vary(.038),r()<.31?1:0,true)
+    for(let j=2.9-b.end;j<=b.end-2;j+=4)post(side*(3.11+vary(.085)),j+vary(.43),(front?2.38:1.28)+vary(.23),.72+vary(.12),side,true)
+    for(let j=1.26-b.end;j<=b.end-1;j++)post(side*(4.22+vary(.09)),j+vary(.09),(front?2.21:1.18)+vary(front ? .2 : .29),1+vary(.14),side,false)
   }
   // Ladder rails lean against the rear wall. The rungs stay seated on them.
-  for(const dz of [-1.4,1.4])board(-3.1*b.face,1.11,11+dz,3,.32,.32,0,0,Math.PI/2+.41*b.face)
-  for(let i=0;i<5;i++)board((-2.45-i*.28)*b.face,.43+i*.48,11,3.13,.29,.19,
+  for(const dz of [-1.4,1.4])board(-3.1*b.face,1.11,b.end-6.2+dz,3,.32,.32,0,0,Math.PI/2+.41*b.face)
+  for(let i=0;i<5;i++)board((-2.45-i*.28)*b.face,.43+i*.48,b.end-6.2,3.13,.29,.19,
     -Math.PI/2+vary(.026),vary(.11),vary(.029))
   group.add(planks.finish(),logs.finish())
 }

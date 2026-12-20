@@ -240,11 +240,16 @@ function elevatingArc(P: Palette): THREE.Object3D[] {
 
 /** The complete elevating mass in the raw frame (0 deg elevation). */
 export function ordnance(P: Palette): THREE.Group {
-  const g = group([
+  const slide = group([
     ...barrel(P),
     ...muzzleBrake(P),
     ...breech(P),
     ...recuperator(P),
+  ]);
+  slide.name = 'recoiling-mass';
+  slide.userData.tip = [0, YB, Z_MUZZLE];
+  const g = group([
+    slide,
     ...cradle(P),
     ...shutter(P),
     ...sight(P),

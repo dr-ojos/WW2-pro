@@ -56,7 +56,8 @@ try{
         const slack=['tiger','panther','cromwell','t34'].includes(kind)
         check(top>=0&&Math.abs(bones[side.start+top].matrixWorld.elements[13]-(slack?.09:0))<1e-5,'apoyo superior de la cadena')
       }
-      const u={kind,x:-515,z:906,yaw:Math.PI,travel:0}
+      // Climb the Volga bank, then stop on the flat plateau to fire.
+      const u={kind,x:1392,z:252,yaw:Math.PI,travel:0}
       const root=new T.Group(),other=vehicle(kind,1)
       root.add(other)
       const draw=suspension(u,other)
@@ -105,7 +106,7 @@ try{
         check(shot.vent.length===7&&shot.vent[0].tip.distanceTo(shot.tip)>.35,'humo durante el retroceso')
         const sample=(t,tip=shot.tip)=>{
           let flash=0,smoke=0,dust=0
-          discharge({...shot,tip,seed:42,total:1.85,life:1.85-t},0,(x,y,z,w,h,opacity)=>{
+          discharge({...shot,tip,seed:42,total:2.5,life:2.5-t},0,(x,y,z,w,h,opacity)=>{
             check(Number.isFinite(x+y+z+w+h+opacity),'partículas inválidas')
             if(opacity>.015){if(h<w*.9)dust++;else smoke++}
           },()=>flash++,new T.PointLight())
@@ -113,14 +114,14 @@ try{
         }
         const peak=sample(.02),cloud=sample(.22)
         check(peak.flash&&!peak.dust&&!cloud.flash&&cloud.smoke&&cloud.dust,'fases del disparo')
-        check(!sample(.22,new T.Vector3(sites[1].bridge,24,sites[1].z)).dust,'polvo sobre el puente')
-        check(!sample(1.85).smoke,'humo persistente')
+        check(!sample(.22,new T.Vector3(1650,24,sites[1].z)).dust,'polvo sobre el Volga')
+        check(!sample(2.5).smoke,'humo persistente')
       }
       delete u.firedAt
-      u.x=sites[1].bridge-82;u.z=sites[1].z;u.yaw=0
+      u.x=sites[1].x-82;u.z=sites[1].z;u.yaw=0
       for(let i=0;i<165;i++){
         u.x++;u.travel++;advance()
-        check(Number.isFinite(root.position.y)&&Math.abs(other.rotation.x)<.65,'paso por el puente')
+        check(Number.isFinite(root.position.y)&&Math.abs(other.rotation.x)<.65,'paso por la plaza')
       }
       return {kind,links:pins.length,wheels:sides[0].road.length,travel:range.toFixed(3),tip:muzzle.toArray().map(x=>x.toFixed(3))}
     },kind)

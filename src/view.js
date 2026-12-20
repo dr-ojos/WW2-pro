@@ -1,30 +1,36 @@
+import {lineFor} from './trench-line.js'
+import {meters} from './unit-meters.js'
+import {silhouettes} from './silhouette.js'
+import {grenadeAim,blastRadius} from './grenades.js'
+import {inhabitable} from './garrison.js'
 import {stepRide,fireTank} from './suspension.js'
 import {daylight} from './daylight.js'
 import {windAt} from './wind.js'
 import {badgeHeight} from './scale.js'
 import {trackTrails} from './track-trails.js'
-import {parcels} from './bocage-art.js'
+import {streets,railways,shore,plazas,local,worldPoint,labels} from './stalingrad-map.js'
 import {front,winter} from './theaters.js'
 import {installations} from './reinforcements.js'
-import {orders,air,vehicles} from './operations.js'
+import {orders,air} from './operations.js'
 import {positions} from './fortifications.js'
-import {offset,frame,sin,cos} from './camera.js'
+import {initialYaw,orient,frame,sin,cos} from './camera.js'
 import {destruction} from './destruction.js'
 import * as T from 'three'
 import {canvas,terrain} from './terrain.js'
 import {model} from './models.js'
-import {surface,bend,bocage,W,H,river,sites,forest,houses,cover} from './world.js'
+import {surface,cover,W,H,forest,houses} from './world.js'
 const $=s=>document.getElementById(s)
 const aqua='#a5e3d4',red='#ff846d',gold='#ffcd72'
 
 export function view(game){
-  const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:true,powerPreference:'high-performance'})
+  const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:true,stencil:true,powerPreference:'high-performance'})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,1,6000)
   scene.background=new T.Color(0x343c34)
   const light=daylight(scene)
-  const landscape=terrain(scene,game.bays),effects=destruction(scene,landscape),works=positions(scene,game),buildings=installations(scene,game)
+  silhouettes(scene)
+  const landscape=terrain(scene,game.bays,game),effects=destruction(scene,landscape),works=positions(scene,game,landscape.props),buildings=installations(scene,game)
   const trails=trackTrails(scene)
   game.trackStep=trails.step
   game.rideStep=stepRide
@@ -35,42 +41,28 @@ export function view(game){
   }
   const bg=canvas(540,360)
   bg.scale(.15,.15);bg.translate(1800,1200)
-  bg.fillStyle='#77744f';bg.fillRect(-1800,-1200,W,H)
-  if(bocage){
-    parcels(bg,true)
-    bg.fillStyle='#333e2780';bg.fillRect(-1800,-1200,W,H)
-    bg.fillStyle='#324532'
-    for(let x=-1795;x<1800;x+=10)for(let z=-1195;z<1200;z+=10){
-      if(cover({x,z}))bg.fillRect(x-6,z-6,13,13)
-    }
-  }else for(const f of forest){bg.fillStyle='#394c34';bg.beginPath();bg.arc(f.x,f.z,f.r,0,6.29);bg.fill()}
-  bg.fillStyle=bocage?'#516863':'#54828a'
-  for(let z=-1200;z<=1200;z+=4){
-    if(bocage){
-      const west=bocage.plain.width(z,-1)
-      bg.fillRect(river(z)-west,z,west+bocage.plain.width(z,1),7)
-      continue
-    }
-    bg.fillRect(river(z)-50,z,100,7)
-    for(const a of [-1090,-450,540,1230]){
-      bg.fillStyle='#b49e75';bg.fillRect(a+58*Math.sin(z*.006)-9,z,18,7)
-    }
-    bg.fillStyle='#54828a'
+  bg.fillStyle='#837567';bg.fillRect(-1800,-1200,W,H)
+  for(const f of forest){bg.fillStyle='#495246';bg.beginPath();bg.arc(f.x,f.z,f.r,0,6.29);bg.fill()}
+  bg.fillStyle='#547580'
+  for(let z=-1200;z<1200;z+=4)bg.fillRect(shore(z),z,1800-shore(z),6)
+  for(const {points,width} of streets){
+    bg.strokeStyle='#bca98a';bg.lineWidth=width
+    bg.beginPath()
+    for(const [x,z] of points)bg.lineTo(x,z)
+    bg.stroke()
   }
-  bg.fillStyle='#b49e75'
-  if(bocage){
-    bg.lineCap='round';bg.lineJoin='round'
-    for(const {points,width,kind} of bocage.roads){
-      if(kind==='drive')continue
-      bg.strokeStyle=kind==='cart'?'#968860':'#c4ac7d';bg.lineWidth=width
-      bg.beginPath()
-      for(const [x,z] of points)bg.lineTo(x,z)
-      bg.stroke()
-    }
-  }else for(const s of sites)for(let x=-1800;x<1800;x+=7)bg.fillRect(x,s.z+bend(x,s)-9,8,18)
-  bg.fillStyle='#4c3a30'
-  for(const b of houses)bg.fillRect(b.x,b.z,b.w,b.h)
-  const state={center,span:330,drag:null,pointer:null,art:false,selected:new Set()}
+  bg.fillStyle='#bca98a'
+  for(const p of plazas)bg.fillRect(p.x-p.w/2,p.z-p.h/2,p.w,p.h)
+  bg.strokeStyle=bg.fillStyle='#40372f';bg.lineWidth=8
+  for(const points of railways){
+    bg.beginPath();for(const [x,z] of points)bg.lineTo(x,z)
+    bg.stroke()
+  }
+  for(const b of houses){
+    bg.save();bg.translate(b.x,b.z);bg.rotate(b.angle)
+    bg.fillRect(-b.w/2,-b.h/2,b.w,b.h);bg.restore()
+  }
+  const state={center,yaw:initialYaw,span:330,drag:null,pointer:null,art:false,selected:new Set()}
   let w,h,k,depth,layout
   function resize(){
     w=innerWidth;h=innerHeight
@@ -80,14 +72,53 @@ export function view(game){
     adjust()
   }
   function adjust(){
-    layout=frame(center,state.span,w,h)
+    layout=frame(center,state.span,w,h,state.yaw)
     state.span=layout.span;k=layout.k;depth=layout.depth
+  }
+  function rotate(angle){
+    state.yaw=angle===undefined?initialYaw:(state.yaw+angle)%(Math.PI*2)
+    adjust()
   }
   resize();window.addEventListener('resize',resize)
   const project=p=>layout.project(p)
   const ground=(x,y)=>layout.ground(x,y)
+  // Clip the orthographic ray against each oriented building. A roof can
+  // project well beyond its footprint, particularly at the closest zoom.
+  state.buildingAt=(x,y)=>{
+    const ray=layout.offset(0,cos/sin)
+    const p=ground(x,y),y0=surface(p.x,p.z)
+    let hit=null,nearest=-Infinity
+    for(const b of game.blocks){
+      if(Math.abs(p.x-b.x)>145||Math.abs(p.z-b.z)>145)continue
+      const a=local(b,p.x,p.z)
+      let lo=surface(b.x,b.z)-y0,hi=lo+b.eave
+      for(const [o,v,r] of [[a.x,ray.x*b.c+ray.z*b.s,b.w/2],[a.z,ray.z*b.c-ray.x*b.s,b.h/2]]){
+        if(Math.abs(v)<1e-6){if(Math.abs(o)>r)hi=-Infinity;continue}
+        const t1=(-r-o)/v,t2=(r-o)/v
+        lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2))
+      }
+      if(hi>=lo&&hi>nearest){nearest=hi;hit=b}
+    }
+    return hit
+  }
+  function highlight(b,hint){
+    const ok=inhabitable(b)
+    ctx.beginPath()
+    for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+      const q=project(worldPoint(b,i*(b.w/2+2),j*(b.h/2+2)))
+      ctx.lineTo(q.x,q.y)
+    }
+    ctx.closePath();ctx.lineWidth=1.7;ctx.strokeStyle=ok?aqua:gold;ctx.stroke()
+    if(!hint)return
+    const tag=labels[b.kind]+' · '+(!ok?'Sin acceso':b.occupant?'Ocupado':b.reserved?'Reservado':'Clic derecho para entrar')
+    ctx.font='bold 12px Arial';ctx.textAlign='center'
+    const width=ctx.measureText(tag).width+18
+    const x=Math.max(width/2,Math.min(w-width/2,state.pointer.x)),y=state.pointer.y-25
+    ctx.fillStyle='#101b19e8';ctx.fillRect(x-width/2,y-15,width,23)
+    ctx.fillStyle=ok?aqua:gold;ctx.fillText(tag,x,y+1)
+  }
   const shift=(dx,dy)=>{
-    const delta=offset(dx/k,dy/k/sin)
+    const delta=layout.offset(dx/k,dy/k/sin)
     center.x+=delta.x;center.z+=delta.z;adjust()
   }
   function circle(x,y,r,color,fill=false){
@@ -96,8 +127,15 @@ export function view(game){
   }
   function mini(){
     map.drawImage(bg.canvas,0,0)
-    map.fillStyle="#382819"
-    for(const b of game.bays)map.fillRect(269+b.x*.15,178+b.z*.15,2,5)
+    map.strokeStyle='#382819';map.lineWidth=2
+    for(const b of game.bays){
+      const line=lineFor(b)
+      if(!line||line.members[0]!==b)continue
+      map.beginPath()
+      for(let z=line.start;z<line.stop;z+=4)map.lineTo(270+line.xAt(z)*.15,180+z*.15)
+      map.lineTo(270+line.xAt(line.stop)*.15,180+line.stop*.15)
+      map.stroke()
+    }
     for(const u of game.units)if(u.hp&&u.visible){
       map.fillStyle=u.team?red:aqua
       map.fillRect(267+u.x*.15,177+u.z*.15,7,7)
@@ -109,7 +147,7 @@ export function view(game){
     map.lineWidth=3;map.strokeStyle='#fffbe6'
     map.beginPath()
     for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-      const d=offset(i*state.span/2,j*depth/2)
+      const d=layout.offset(i*state.span/2,j*depth/2)
       map.lineTo(270+(center.x+d.x)*.15,180+(center.z+d.z)*.15)
     }
     map.closePath();map.stroke()
@@ -122,7 +160,7 @@ export function view(game){
     const top=y-26*cos*k-31
     ctx.fillStyle='#152023ed';ctx.fillRect(x-64,top,128,24)
     ctx.fillStyle=c;ctx.font='bold 11px Arial';ctx.textAlign='center'
-    ctx.fillText(b.contested?'EN DISPUTA':'PUENTE '+b.name.toUpperCase(),x,top+16)
+    ctx.fillText(b.contested?'EN DISPUTA':b.name.toUpperCase(),x,top+16)
     ctx.fillStyle=aqua;ctx.fillRect(x-64,top+24,128*b.progress,3)
   }
   function reticle(x,y,r,color){
@@ -159,7 +197,8 @@ export function view(game){
     }
     if(k<1){circle(x,y,5,color,true);return}
     y-=k*badgeHeight(u)+11
-    const status=u.seats&&selected&&u.fuel?(u.kind==='jeep'?'WILLYS':'CARGA '+u.cargo)+' · '+u.passengers+'/'+u.seats+' A BORDO':u.tank?(!u.fuel?'SIN COMBUSTIBLE':u.kind==='jeep'?(selected?'WILLYS · EXPLORACIÓN':''):u.truck?'CARGA '+u.cargo:!u.ammo?'SIN MUNICIÓN':selected?vehicles[u.kind][0]:''):u.dig?'CAVANDO '+Math.ceil(u.dig):u.aid?'AUXILIO':u.seeking?'A CUBIERTO':u.stress>.65?'SUPRIMIDA':!u.tank&&u.bay&&!u.moving?'TRINCHERA':''
+    if(selected&&u.tank&&u.capacity)return
+    const status=u.garrison?'EN EDIFICIO':u.entering?'ENTRANDO':u.seats&&selected&&u.fuel?(u.kind==='jeep'?'WILLYS':'CARGA '+u.cargo)+' · '+u.passengers+'/'+u.seats+' A BORDO':u.tank?(!u.fuel?'SIN COMBUSTIBLE':u.kind==='jeep'?(selected?'WILLYS · EXPLORACIÓN':''):u.truck?'CARGA '+u.cargo:!u.ammo?'SIN MUNICIÓN':''):u.dig?'CAVANDO '+Math.ceil(u.dig):u.aid?.drag?'TRASLADO':u.aid?'AUXILIO':u.seeking?'A CUBIERTO':u.stress>.65?'SUPRIMIDA':!u.tank&&u.bay&&!u.moving?'TRINCHERA':''
     ctx.fillStyle='#151b18cf'
     ctx.fillRect(x-14,y-3,28,16)
     ctx.strokeStyle=color;ctx.lineWidth=1.35
@@ -188,34 +227,21 @@ export function view(game){
     ctx.strokeStyle=wound.progress?aqua:red;ctx.lineWidth=2
     ctx.beginPath();ctx.arc(x,y+11,10,-Math.PI/2,Math.PI*2*(wound.progress?wound.progress/6:wound.time/38)-Math.PI/2);ctx.stroke()
   }
-  function drawFX(e){
-    const {x,y}=project(e)
-    if(e.type==='art'){circle(x,y,k*58,red);return}
-    if(e.type==='shot'){
-      const dest=project({x:e.tx,z:e.tz})
-      const tip=e.tip??e.shooter?.muzzle
-      const start=tip?project(tip):{x,y}
-      const sy=start.y-(tip?(tip.y-surface(tip.x,tip.z))*cos:e.tank?4:2.6)*k
-      ctx.lineWidth=e.tank?2:1
-      if(!e.indirect){ctx.strokeStyle='#ffe191';ctx.beginPath();ctx.moveTo(start.x,sy);ctx.lineTo(dest.x,dest.y-2*k);ctx.stroke()}
-      if(!e.tip)circle(start.x,sy,(e.tank?2.4:.9)*k,'#fff9b9',true)
-      return
-    }
-  }
   function draw(alpha=1){
     adjust()
+    orient(state.yaw)
     const {x,z}=center,a=state.span/2,b=depth*sin/2
     Object.assign(cam,{left:-a,right:a,top:b,bottom:-b});cam.updateProjectionMatrix()
-    const v=offset(0,2200*cos)
+    const v=layout.offset(0,2200*cos)
     cam.position.set(x+v.x,2200*sin+layout.elevation,z+v.z);cam.lookAt(x,layout.elevation,z)
     light.update(center,layout,game.time)
     trails.update(game.time)
+    landscape.props.update(game.time+(alpha-1)/30)
     landscape.clock.value=game.time
     const breeze=windAt(game.time+(alpha-1)/30)
     landscape.grass.visible=k>1.65
     landscape.details(k)
-    works();buildings(k)
-    effects(game,center,layout.widthX,layout.widthZ,alpha)
+    works(alpha);buildings(k,alpha)
     landscape.grove.update(game.time,center,layout.widthX,layout.widthZ,k)
     landscape.leaves(breeze,center,layout.widthX,layout.widthZ,k)
     landscape.village.update(game.time)
@@ -224,6 +250,8 @@ export function view(game){
       const near=Math.abs(u.x-x)<layout.widthX/2+95&&Math.abs(u.z-z)<layout.widthZ/2+95
       shapes[u.id](game.time,k,near,alpha)
     }
+    // Sample this frame's weapon and target poses before emitting particles.
+    effects(game,center,layout.widthX,layout.widthZ,alpha)
     landscape.water.reflect(renderer,cam,center,layout)
     // The model workshop shares this renderer but uses its own OutputPass.
     const previous=renderer.toneMapping,exposure=renderer.toneMappingExposure
@@ -237,11 +265,11 @@ export function view(game){
     }
     ctx.clearRect(0,0,w,h)
     if(winter||front.id==='normandia'){
-      ctx.strokeStyle=winter?'#e8f4ff99':'#c5d5db33';ctx.lineWidth=winter?1.6:.68
+      ctx.strokeStyle=winter?'#e8f4ff73':'#c5d5db33';ctx.lineWidth=winter?1.6:.68
       ctx.beginPath()
-      for(let i=0;i<(winter?480:280);i++){
+      for(let i=0;i<(winter?194:280);i++){
         const t=game.time*(.6+i%7*.12)
-        const x=((i*591.38+t*64+19*Math.sin(i+t*.5))%w+w)%w
+        const x=((i*591.38+t*(winter?19:64)+19*Math.sin(i+t*.5))%w+w)%w
         const y=(i*713.72+t*(winter?47:441))%h
         ctx.moveTo(x,y);ctx.lineTo(x+(winter?.6:2.8),y+(winter?1.6:12))
       }
@@ -258,7 +286,30 @@ export function view(game){
       ctx.fillStyle=b.left?gold:aqua;ctx.fillText(tag,x,y-13*k-8)
       ctx.fillRect(x-width/2,y-13*k-4,width*(b.left?1-b.left/b.total:b.hp/b.max),2)
     }
-    if(state.plan&&state.pointer){
+    if(!state.plan&&!state.attack&&!state.art&&!state.drag){
+      const troops=[...state.selected].filter(u=>u.men&&u.hp&&!u.carrier)
+      for(const u of troops)if(u.garrison)highlight(u.garrison,false)
+      if(state.pointer&&troops.length){
+        const b=state.buildingAt(state.pointer.x,state.pointer.y)
+        if(b)highlight(b,true)
+      }
+    }
+    if(state.plan==='grenade'&&state.pointer){
+      const {x,y}=state.pointer
+      const {person,error}=grenadeAim(game,state.selected,ground(x,y))
+      const tint=person?aqua:red
+      if(person){
+        const a=project(person)
+        ctx.save();ctx.strokeStyle=tint;ctx.setLineDash([4,5])
+        ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(x,y);ctx.stroke();ctx.restore()
+      }
+      circle(x,y,k*blastRadius,person?'#9cefd228':'#fa4f3d33',true)
+      circle(x,y,k*blastRadius,tint)
+      ctx.font='bold 13px Arial';ctx.textAlign='center'
+      ctx.strokeStyle='#181915';ctx.lineWidth=3;ctx.fillStyle=tint
+      const label=error||'Granada · '+person.name
+      ctx.strokeText(label,x,y+24);ctx.fillText(label,x,y+24)
+    }else if(state.plan&&state.pointer){
       const {x,y}=state.pointer
       const bombing=air.includes(state.plan)
       const valid=bombing||game.builder(state.plan,ground(x,y))
@@ -268,8 +319,13 @@ export function view(game){
       ctx.fillStyle='#151912ea';ctx.fillRect(x-66,y+24,132,24)
       ctx.fillStyle=gold;ctx.fillText(orders[state.plan][0],x,y+40)
     }
-    for(const e of game.effects)drawFX(e)
+    for(const e of game.effects)if(e.type==='art'){
+      const {x,y}=project(e)
+      circle(x,y,k*58,red)
+    }
     for(const u of game.units)if(u.visible&&u.hp>0)unit(u)
+    const labels=meters(ctx,layout,state.selected,w,h)
+    state.labelAt=(x,y)=>labels.find(m=>Math.abs(m.x-x)<=m.width/2&&y>=m.top&&y<=m.y)?.u
     for(const casualty of game.wounded)wounded(casualty)
     if(state.drag&&state.pointer){
       const {x,y}=state.drag,dx=state.pointer.x-x,dy=state.pointer.y-y
@@ -287,5 +343,5 @@ export function view(game){
     }
     mini()
   }
-  return Object.assign(state,{renderer,scene,light,landscape,draw,adjust,project,ground,shift,scale:()=>k})
+  return Object.assign(state,{renderer,scene,light,landscape,draw,adjust,project,ground,shift,rotate,scale:()=>k})
 }

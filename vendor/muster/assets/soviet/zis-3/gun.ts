@@ -333,11 +333,16 @@ export interface GunOpts {
 /** Elevating mass in the cradle-local frame. */
 export function buildElevatingMass(opts: GunOpts): THREE.Group {
   const hi = opts.detail === 'high';
-  const parts: THREE.Object3D[] = [
+  const slide = group([
     ...barrelTube(hi),
     ...muzzleBrake(hi),
     ...breech(hi),
     ...recoilCylinders(hi),
+  ]);
+  slide.name = 'recoiling-mass';
+  slide.userData.tip = [0, BY, D.muzzle];
+  const parts: THREE.Object3D[] = [
+    slide,
     ...cradle(hi),
     ...movableShield(),
     ...sight(hi),

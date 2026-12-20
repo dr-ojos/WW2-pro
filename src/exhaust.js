@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {metre} from './scale.js'
-import {altitude,onBridge,deckHeight,footing,lane} from './world.js'
+import {altitude,footing} from './world.js'
 
 // Outlet centres in the hull's local metres, before scaling. +Z is forward.
 // Sherman exhaust is deflected downwards. Panther and Tiger have tall stacks.
@@ -18,9 +18,8 @@ export const outlets={
 
 // Use the same slope for the chassis and the exhaust at the instant of emission.
 export function hullRotation(rotation,x,z,angle){
-  const c=Math.cos(angle),s=Math.sin(angle),bridge=onBridge(x,z)
-  const site=lane(z)
-  const y=(u,v)=>bridge?deckHeight(site,u,v):altitude(u,v)
+  const c=Math.cos(angle),s=Math.sin(angle)
+  const y=altitude
   const slope=(dx,dz)=>Math.atan((y(x+dx,z+dz)-y(x-dx,z-dz))/(2*Math.hypot(dx,dz)))
   return rotation.set(-slope(5*s,5*c),angle,slope(3*c,-3*s),'YXZ')
 }

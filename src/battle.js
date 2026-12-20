@@ -1,3 +1,5 @@
+import {handGrenades} from './grenades.js'
+import {garrisons} from './garrison.js'
 import {armTransport,mountedFire,rounds} from './mounted-fire.js'
 import {seats,transport} from './transport.js'
 import {cruisingSpeed,squadPace} from './squad-motion.js'
@@ -12,6 +14,8 @@ export function battle(report=()=>{},sound=()=>{}){
   const bases=sites.map(s=>({...s,progress:0,owned:false,wave:false,contested:false}))
   let scan=0
   const game={units,effects,bases,shells,time:0,held:0,cool:0,result:'',step,order,setObserve,barrage}
+  garrisons(game,report)
+  const updateGrenades=handGrenades(game,report,sound,fx,hit)
   const updateField=fieldOrders(game,report)
   const passengers=transport(game,spawn,report)
   const support=operations(game,spawn,hit,fx,report,sound)
@@ -39,6 +43,7 @@ export function battle(report=()=>{},sound=()=>{}){
   })
   function setObserve(group,observe){
     for(const u of group){
+      if(observe&&u.thrower&&!u.thrower.throwing?.released)u.thrower.throwing=null
       u.observe=observe
       if(observe){
         if(u.focus)u.path=[]
@@ -55,9 +60,13 @@ export function battle(report=()=>{},sound=()=>{}){
       (!focus||!u.seats||(focus.men&&rounds(u))))
     if(focus||attackMove)setObserve(group,false)
     group.sort((a,b)=>Number(b.tank)-Number(a.tank)).forEach((u,i)=>{
+      if(u.thrower&&!u.thrower.throwing?.released)u.thrower.throwing=null
       game.cancelPickup(u)
+      if(u.garrison&&focus){u.focus=focus;u.target=null;return}
+      game.leave(u)
       const count=Math.min(group.length,3)
       const x=p.x+(i%3-(Math.min(count,group.length-Math.floor(i/count)*count)-1)/2)*31,z=p.z+(Math.floor(i/count)-(Math.ceil(group.length/3)-1)/2)*33
+      u.orderedAt=game.time
       u.attackMove=attackMove;u.dig=0;u.seeking=false;u.path=route(u,{x,z});u.focus=focus;u.target=null;u.halt=false
     })
     return group.length
@@ -69,17 +78,21 @@ export function battle(report=()=>{},sound=()=>{}){
     effects.push({...p,type:'art',life:3.7,total:3.7})
   }
   function fx(p,type,life,extra={}){
-    effects.push({x:p.x,z:p.z,type,life,total:life,...extra})
+    const force=type==='shell'?104:type==='wreck'?81:type==='blast'?27:0
+    const damage=force?game.damageBlocks(p,force):undefined
+    effects.push({x:p.x,z:p.z,type,life,total:life,damage,...extra})
   }
   function hit(unit,hp,from,victim){
     if(unit.hp<=0||unit.carrier)return
     if(unit.left!==undefined){game.damagePost(unit,hp);return}
     const defense=bases.some(b=>b.owned&&!unit.team&&dist(b,unit)<72)?.72:1
     if(unit.men){
-      injure(game,unit,hp*defense,from,report,victim)
+      const wounded=injure(game,unit,hp*defense,from,report,victim)
+      if(wounded&&hp>0)sound('hurt',wounded)
       if(unit.hp)seekCover(unit,from,game)
     }else unit.hp=Math.max(0,unit.hp-hp*defense)
     if(!unit.hp){
+      game.leave(unit)
       fx(unit,unit.tank?'wreck':'blast',unit.tank?12:1.1,unit.tank?{yaw:unit.yaw,kind:unit.kind}:undefined)
       if(unit.seats)passengers(unit)
       if(unit.tank)sound('boom',unit)
@@ -104,7 +117,7 @@ export function battle(report=()=>{},sound=()=>{}){
       if(u.team&&!u.target&&!u.seats){
         u.target=game.posts.find(b=>b.hp&&b.kind!=='mine'&&dist(b,u)<u.range&&sight(u,b))
       }
-      if(u.focus&&u.target!==u.focus&&!u.path.length&&u.focus.visible)u.path=route(u,u.focus)
+      if(!u.garrison&&u.focus&&u.target!==u.focus&&!u.path.length&&u.focus.visible)u.path=route(u,u.focus)
     }
   }
   function step(dt){
@@ -114,10 +127,14 @@ export function battle(report=()=>{},sound=()=>{}){
     scan-=dt
     if(scan<=0){scan=.2;detect()}
     for(let i=effects.length-1;i>=0;i--)if((effects[i].life-=dt)<=0)effects.splice(i,1)
+    updateGrenades()
     for(let i=shells.length-1;i>=0;i--){
       const sh=shells[i]
       if((sh.delay-=dt)>0)continue
-      shells.splice(i,1);sound('boom',sh);fx(sh,sh.force===23?'blast':'shell',1.7)
+      shells.splice(i,1)
+      if(sh.strafe===undefined)sound('boom',sh)
+      else if(sh.strafe===0)sound('strafe',sh)
+      fx(sh,sh.force===23?'blast':'shell',1.7,{kind:sh.kind})
       const radius=sh.radius||50
       startle(game,sh,radius+14)
       for(const u of [...units,...game.posts])if(dist(u,sh)<radius)hit(u,(sh.force||84)*(1-dist(u,sh)/radius),sh)
@@ -129,7 +146,8 @@ export function battle(report=()=>{},sound=()=>{}){
       const wasMoving=u.moving
       if(u.focus?.hp<=0){u.focus=null;u.path=[]}
       const engage=u.attackMove&&t&&(u.men?u.men.some(p=>p.hp&&p.ammo):u.seats?rounds(u):u.ammo)
-      u.moving=!engage&&(!u.tank||u.fuel>0)&&!!u.path.length&&(u.seeking||!(t&&(u.team||u.focus===t)))
+      const covering=(u.rescue?.drag||u.rescue?.sheltered)&&!u.seeking&&u.men.some(p=>p.hp&&p.ammo&&!p.aid&&p.target?.hp)
+      u.moving=!u.thrower&&!covering&&!engage&&(!u.tank||u.fuel>0)&&!!u.path.length&&(u.seeking||!(t&&(u.team||u.focus===t)))
       if(u.moving){
         const p=u.path[0],d=dist(u,p),tracked=u.tank&&!wheeled.includes(u.kind)
         let pace=u.speed*(u.slow?.33:1)*(1-.35*u.stress)*(cover(u)?.72:1)
@@ -148,6 +166,7 @@ export function battle(report=()=>{},sound=()=>{}){
         if(u.tank)u.fuel=Math.max(0,u.fuel-Math.min(v,d)*.028)
         if(u.tank)u.travel=(u.travel||0)+Math.min(d,v)
         if(tracked){
+          game.crushStep?.(u,Math.min(d,v),game.time,sound)
           const ride=game.rideStep?.(u,dt)
           if(!wasMoving)u.driveSince=game.time
           u.throttle=Math.min(d,v)/(dt*u.speed)
@@ -174,6 +193,7 @@ export function battle(report=()=>{},sound=()=>{}){
       const da=Math.atan2(Math.sin(a-u.aim),Math.cos(a-u.aim))
       u.aim+=clamp(da,-dt*3,dt*3)
       if(u.men){
+        game.arrive(u)
         soldiers(u,dt,game,hit,fx,sound)
         continue
       }
@@ -183,10 +203,9 @@ export function battle(report=()=>{},sound=()=>{}){
         hit(t,(t.tank?spec[4]:36)*(.85+rand()*.3)*(u.moving?.79:1),u)
         const gun=game.fireStep?.(u)
         const origin=gun?.tip??u
-        fx(origin,'shot',.15,{tx:t.x,tz:t.z,tank:true,tip:gun?.tip})
-        if(gun&&u.visible)fx(origin,'discharge',1.85,{...gun,owner:u.id,seed:Math.round(game.time*997)+u.id*47})
-        startle(game,t,21)
-        fx(t,'blast',.85);sound('cannon',u,origin)
+        if(gun&&u.visible)fx(origin,'discharge',2.5,{...gun,owner:u.id,seed:Math.round(game.time*997)+u.id*47})
+        startle(game,t,21,u)
+        fx(t,'blast',.85,{target:t,tip:gun?.tip,kind:u.kind});sound('cannon',u,origin)
       }
     }
     const alive=units.filter(u=>u.hp>0&&!u.carrier)
@@ -197,15 +216,15 @@ export function battle(report=()=>{},sound=()=>{}){
       b.progress=clamp(b.progress+dt*(allies&&!enemy?.16:enemy&&!allies?-.085:0),0,1)
       if(!b.owned&&b.progress>=1){
         b.owned=true
-        report('Puente '+b.name+' tomado')
+        report(b.name+' · Control asegurado')
         if(!b.wave){
           b.wave=true
           const g=bases.indexOf(b)
           const wave=[spawn(1,g,true,1260,b.z),spawn(1,g,false,1290,b.z-40),spawn(1,g,false,1290,b.z+40)]
-          order(wave,b);report('Puente '+b.name+' tomado · Contraataque desde el este')
+          order(wave,b);report(b.name+' · Control asegurado · Contraataque desde el este')
         }
       }
-      if(b.owned&&b.progress<=0){b.owned=false;report('Puente '+b.name+' perdido')}
+      if(b.owned&&b.progress<=0){b.owned=false;report(b.name+' · Control perdido')}
     }
     game.held=bases.every(b=>b.owned&&!b.contested&&b.progress===1)?game.held+dt:0
     if(game.held>=65)game.result='Victoria'

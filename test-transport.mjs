@@ -61,7 +61,7 @@ for(const [kind,n] of Object.entries(seats)){
   tick(4)
   assert.equal(v.passengers,2)
   assert(!unit.visible&&unit.carrier===v)
-  // Embarked infantry cannot take a bridge, even if the jeep is on it.
+  // Embarked infantry cannot take a sector, even if the jeep is on it.
   const site=g.bases[0]
   for(const enemy of g.units.filter(u=>u.team))enemy.hp=0
   Object.assign(v,{x:site.x,z:site.z})

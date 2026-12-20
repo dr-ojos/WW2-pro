@@ -4,6 +4,7 @@ import {front} from './theaters.js'
 // The same workshop palette is illuminated differently on dark soil, snow
 // and sand. Preserve the stored colours and the separate model preview.
 const climates={
+  stalingrado:{height:33,direct:3.1,fill:1.22,sky:0xcad9ed,bounce:0xa99383,softness:.32},
   normandia:{height:34,direct:3.26,fill:1.21,sky:0xc5d3df,bounce:0x9e9380,softness:.38},
   ardenas:  {height:28,direct:2.36,fill:1.01,sky:0xc1d4ff,bounce:0xc9d4ef,softness:.13},
   este:     {height:32,direct:3.47,fill:1.16,sky:0xbdd4f7,bounce:0xb29b80,softness:.13},

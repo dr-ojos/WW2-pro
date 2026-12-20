@@ -2,7 +2,7 @@ import {pivot} from './mounted-fire.js'
 import {pal} from '../vendor/muster/assets/usa/m4a3-sherman/palette.ts'
 import {m2hb,pintlePost} from '../vendor/muster/assets/usa/m4a3-sherman/mg.ts'
 import {bakeChassis} from './running-gear.js'
-import {extractGun} from './tank-gun.js'
+import {extractGun,extractFieldGun} from './tank-gun.js'
 import {manVehicle} from './crew.js'
 import {openHatch} from './hatches.js'
 import {packTruck} from './truck-load.js'
@@ -56,6 +56,7 @@ function assemble(kind,alternate){
     head=bake(turret).group
     head.position.copy(turret.position)
   }else if(kind==='stug')gun=extractGun(kind,body)
+  else if(!dims)gun=extractFieldGun(body)
   if(kind==='jeep'){
     const palette=pal(),post=pintlePost(palette,pivot.y-.623)
     post.position.set(pivot.x,.623,pivot.z)
@@ -77,7 +78,8 @@ function assemble(kind,alternate){
   const hull=def.category==='Armor'?bakeChassis(kind,body):bake(body).group
   if(gun){
     model.userData.muzzle=gun.tip
-    const mount=kind==='stug'?hull:head
+    if(gun.axis)model.userData.bore=gun.axis
+    const mount=kind==='stug'||gun.axis?hull:head
     mount.add(...gun.parts)
   }
   if(dims)hull.add(...axles)

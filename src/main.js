@@ -2,6 +2,7 @@ import {rounds} from './mounted-fire.js'
 import {badgeHeight} from './scale.js'
 import {tankAudio} from './tank-audio.js'
 import {cannonAudio} from './cannon-audio.js'
+import {combatAudio} from './combat-audio.js'
 import {command} from './command.js'
 import {studio} from './studio.js'
 import {battle} from './battle.js'
@@ -9,7 +10,8 @@ import {view} from './view.js'
 import {dist} from './world.js'
 const $=s=>document.getElementById(s)
 const canvas=$('overlay'),modal=$('modal')
-let messageTimer,paused=false,speed=1,enabled=true,audio,engines,cannons,noise,pan,dragMap,key=new Set()
+const explosions=new Set()
+let messageTimer,paused=false,speed=1,enabled=true,audio,engines,cannons,combat,noise,pan,dragMap,key=new Set()
 function report(msg){
   clearTimeout(messageTimer);$('alert').textContent=msg
   messageTimer=setTimeout(()=>{$('alert').textContent=paused?'Pausa táctica':''},3400)
@@ -20,19 +22,23 @@ function audioStart(){
   audio=new AudioContext()
   engines=tankAudio(audio)
   cannons=cannonAudio(audio)
+  combat=combatAudio(audio,game.blocks)
   noise=audio.createBuffer(1,audio.sampleRate,audio.sampleRate)
   const d=noise.getChannelData(0)
   for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
 }
-function sound(type,p,origin){
+function sound(type,p,detail){
   if(!audio||!enabled||document.hidden)return
-  if(type==='cannon'&&cannons.fire(p,origin,v,innerWidth))return
+  if(type==='cannon'&&cannons.fire(p,detail,v,innerWidth))return
+  if(type!=='boom'&&type!=='cannon')return combat.event(type,p,detail,v,innerWidth,speed)
   const loud=.6/(1+dist(p,v.center)/250)
   const src=audio.createBufferSource(),lp=audio.createBiquadFilter(),vol=audio.createGain()
-  const t=audio.currentTime,boom=type==='boom'||type==='cannon'
-  src.buffer=noise;lp.frequency.setValueAtTime(boom?780:3300,t)
-  lp.frequency.exponentialRampToValueAtTime(boom?65:270,t+(boom?.52:.13))
-  vol.gain.setValueAtTime(loud*(boom?.88:.21),t);vol.gain.exponentialRampToValueAtTime(.0001,t+(boom?.95:.25))
+  const t=audio.currentTime
+  src.buffer=noise;lp.frequency.setValueAtTime(780,t)
+  lp.frequency.exponentialRampToValueAtTime(65,t+.52)
+  vol.gain.setValueAtTime(loud*.88,t);vol.gain.exponentialRampToValueAtTime(.0001,t+.95)
+  explosions.add(src)
+  src.onended=()=>explosions.delete(src)
   src.connect(lp).connect(vol).connect(audio.destination);src.start()
 }
 const game=battle(report,sound),v=view(game)
@@ -58,11 +64,20 @@ for(const [i,b] of game.bases.entries()){
   btn.onclick=()=>pick(i);btn.ondblclick=()=>pick(i,true);$('groups').append(btn)
   const sec=document.createElement('button')
   sec.innerHTML='<i></i>'+b.name
-  sec.onclick=()=>move({x:b.x-80,z:b.z});$('sectors').append(sec)
+  sec.onclick=()=>move({x:b.x,z:b.z-36});$('sectors').append(sec)
 }
 function updateOrders(list){
   const n=list.length,watch=list.filter(u=>u.observe).length
   if(!n)v.attack=false
+  const infantry=list.filter(u=>u.men)
+  const stock=infantry.reduce((sum,u)=>sum+u.men.filter(p=>p.hp&&p.grenades).length,0)
+  const grenade=$('grenade')
+  grenade.hidden=!infantry.length
+  grenade.disabled=!stock||!infantry.some(u=>!u.observe&&!u.garrison&&!u.boarding&&!u.dig&&!u.thrower&&
+    !(u.nextGrenade>game.time)&&u.men.some(p=>p.hp&&p.grenades))
+  if(grenade.disabled&&v.plan==='grenade')v.plan=null
+  grenade.classList.toggle('active',v.plan==='grenade')
+  $('grenadeLabel').textContent='Granada '+stock
   const modes={attack:!!v.attack,free:!watch,observe:watch===n}
   for(const [id,active] of Object.entries(modes)){
     $(id).disabled=!n
@@ -79,18 +94,21 @@ function updateOrders(list){
     list.some(u=>u.attackMove)?'Avance de ataque':list.some(u=>u.path.length)?'En marcha':
     list.some(u=>u.target?.hp)?'En contacto':'Fuego automático'
   $('count').textContent=(status?status+'  ·  ':'')+friendly().length+' en pie'
-  $('tip').textContent=v.attack?'Clic izquierdo en enemigo o terreno para atacar  ·  Esc cancela':
+  $('tip').textContent=v.plan==='grenade'?'Granada · Clic a 22–72 m · Riesgo de fuego amigo · Esc cancela':
+    v.attack?'Clic izquierdo en enemigo o terreno para atacar  ·  Esc cancela':
     v.art?'Clic en el terreno para bombardear  ·  Riesgo de fuego amigo':
     !n?'Selecciona una unidad o pulsa 1, 2 o 3 para elegir un pelotón':
     mixed?'Modos distintos  ·  Elige un modo de fuego para unificar la selección':
     watch?'Detectan sin disparar  ·  Atacar vuelve a autorizar el fuego':
+    list.some(u=>u.garrison)?'En edificio · Clic derecho en la calle para salir':
+    list.some(u=>u.men)?'Clic derecho en edificio para entrar, terreno para mover o enemigo para atacar':
     'Clic derecho en terreno para mover o en enemigo para atacar'
 }
 function update(){
   commandPanel.update()
   const two=n=>String(Math.floor(n)).padStart(2,'0')
   $('clock').textContent=two(game.time/60)+':'+two(game.time%60)
-  $('mission').textContent=game.held?'RESISTE '+Math.ceil(65-game.held)+' S':'CONTROLA LOS TRES PUENTES'
+  $('mission').textContent=game.held?'RESISTE '+Math.ceil(65-game.held)+' S':'CONTROLA LOS TRES SECTORES'
   const list=selected()
   $('selected').textContent=list.length===1?'1 SELECCIONADA':list.length?list.length+' SELECCIONADAS':'SIN SELECCIÓN'
   updateOrders(list)
@@ -102,7 +120,7 @@ function update(){
     $('ride').disabled=!!(ride.pickup||ride.transfer)
     $('rideLabel').textContent=ride.pickup||ride.transfer?.board?'Subiendo':ride.transfer?'Bajando':ride.passengers?'Bajar · '+ride.passengers:'Subir'
   }
-  $('dig').disabled=!list.some(u=>!u.tank&&!u.dig)
+  $('dig').disabled=!list.some(u=>!u.tank&&!u.dig&&!u.garrison&&!u.entering)
   $('dig').classList.toggle('active',list.some(u=>u.dig))
   $('arty').disabled=!!game.cool;$('arty').classList.toggle('active',v.art)
   for(let i=0;i<3;i++){
@@ -115,7 +133,7 @@ function update(){
   }
   if(game.result&&modal.hidden){
     $('title').textContent=game.result
-    $('brief').textContent=game.result==='Victoria'?'Has asegurado los tres puentes. Quedan '+friendly().length+' unidades operativas.':'Has perdido la infantería necesaria para tomar los puentes.'
+    $('brief').textContent=game.result==='Victoria'?'Has asegurado los tres sectores. Quedan '+friendly().length+' unidades operativas.':'Has perdido la infantería necesaria para tomar los sectores.'
     $('guide').hidden=true;$('resume').hidden=true;modal.hidden=false
   }
 }
@@ -138,7 +156,7 @@ function cancelAim(){
 function stop(){
   cancelAim()
   for(const u of selected()){
-    game.cancelPickup(u)
+    game.cancelPickup(u);game.cancelEntry(u)
     Object.assign(u,{moving:false,path:[],focus:null,attackMove:false,halt:true,dig:0,seeking:false})
   }
   report('Alto · Se conserva el modo de fuego')
@@ -171,6 +189,12 @@ $('pause').onclick=pause;$('help').onclick=$('resume').onclick=help
 $('reset').onclick=()=>location.reload()
 $('speed').onclick=()=>{speed=speed===1?2:1;$('speed').textContent=speed+'×'}
 $('sound').onclick=()=>{enabled=!enabled;$('sound').textContent=enabled?'♫':'×♫';audioStart()}
+$('grenade').onclick=()=>{
+  const start=v.plan!=='grenade'
+  commandPanel.hide();cancelAim()
+  if(start)v.plan='grenade'
+  updateOrders(selected())
+}
 $('dig').onclick=()=>{cancelAim();game.dig(selected())}
 $('center').onclick=center;$('stop').onclick=stop;$('arty').onclick=arty
 window.addEventListener('pointerdown',audioStart)
@@ -188,6 +212,7 @@ window.addEventListener('keydown',e=>{
     case 'KeyB':commandPanel.toggle('buildPanel');break
     case 'KeyI':commandPanel.toggle('inspect');break
     case 'KeyE':$('ride').onclick();break
+    case 'KeyN':$('grenade').click();break
     case 'KeyG':$('dig').click();break
     case 'KeyX':$('attack').click();break
     case 'KeyO':$('observe').click();break
@@ -195,6 +220,7 @@ window.addEventListener('keydown',e=>{
     case 'KeyS':$('stop').click();break
     case 'KeyR':arty();break
     case 'KeyF':center();break
+    case 'KeyC':v.rotate();break
     case 'KeyA':v.selected=new Set(friendly());break
     case 'KeyM':$('sound').click();break
     case 'Space':pause();break
@@ -232,10 +258,21 @@ canvas.onpointerdown=e=>{
   const {clientX:x,clientY:y}=e
   canvas.setPointerCapture(e.pointerId)
   if(e.button===2&&(v.plan||v.art||v.attack)){cancelAim();report('');return}
-  if(e.button===2)order(v.ground(x,y),nearest(x,y,1))
-  if(e.button===1)pan={x,y}
+  if(e.button===2){
+    const enemy=nearest(x,y,1),list=selected()
+    const b=!enemy&&list.some(u=>u.men)&&v.buildingAt(x,y)
+    if(b){
+      const squad=game.occupy(list,b)
+      if(squad){v.selected=new Set([squad]);updateOrders([squad])}
+    }else order(v.ground(x,y),enemy)
+  }
+  if(e.button===1){e.preventDefault();pan={x,y,rotate:e.shiftKey}}
   if(e.button===0){
     if(v.attack){order(v.ground(x,y),nearest(x,y,1),true);return}
+    if(v.plan==='grenade'){
+      if(game.throwGrenade(selected(),v.ground(x,y)))cancelAim()
+      updateOrders(selected());return
+    }
     if(v.plan){if(game.request(v.plan,v.ground(x,y)))v.plan=null;return}
     if(v.art){game.barrage(v.ground(x,y));v.art=false;report('Artillería en camino');return}
     v.drag={x,y}
@@ -244,8 +281,13 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   const x=e.clientX,y=e.clientY
   v.pointer={x,y}
-  if(pan){v.shift(pan.x-x,pan.y-y);pan={x,y}}
+  if(pan){
+    if(pan.rotate)v.rotate((x-pan.x)*.007)
+    else v.shift(pan.x-x,pan.y-y)
+    pan.x=x;pan.y=y
+  }
 }
+canvas.onpointercancel=()=>{pan=v.drag=null}
 canvas.onpointerup=e=>{
   if(e.button===1)pan=null
   if(!v.drag||e.button!==0)return
@@ -253,7 +295,7 @@ canvas.onpointerup=e=>{
   v.drag=null
   if(!e.shiftKey)v.selected.clear()
   if(Math.hypot(dx-x,dy-y)<7){
-    const u=nearest(x,y,0)
+    const u=v.labelAt?.(x,y)||nearest(x,y,0)||v.buildingAt(x,y)?.occupant
     if(u)v.selected.has(u)?v.selected.delete(u):v.selected.add(u)
   }else for(const u of friendly()){
     const p=v.project(u)
@@ -279,10 +321,21 @@ $('map').onpointerdown=e=>{
 $('map').onpointermove=e=>{if(dragMap)move(mapPoint(e))}
 $('map').onpointerup=()=>dragMap=false
 let last=performance.now(),acc=0,nextUI=0
+function updateAudio(active){
+  engines?.(game,v,active)
+  combat?.update(active)
+  if(!active){
+    cannons?.stop()
+    for(const src of explosions)src.stop()
+    explosions.clear()
+  }
+}
 function frame(t){
   const delta=Math.max(0,Math.min(.18,(t-last)/1000));last=t
   if(editor.active){editor.draw()}else if(modal.hidden){
     const d=delta*innerWidth*.65
+    const turn=key.has('KeyD')-key.has('KeyQ')
+    if(turn)v.rotate(turn*delta*1.65)
     if(key.size)v.shift(d*(key.has('ArrowRight')-key.has('ArrowLeft')),d*(key.has('ArrowDown')-key.has('ArrowUp')))
     if(!paused){
       acc+=delta*speed
@@ -292,13 +345,11 @@ function frame(t){
     v.hover=v.attack&&v.pointer?nearest(v.pointer.x,v.pointer.y,1):null
     v.draw(acc*30)
   }
-  const active=enabled&&!paused&&!editor.active&&modal.hidden&&!game.result&&!document.hidden
-  engines?.(game,v,active)
-  if(!active)cannons?.stop()
+  updateAudio(enabled&&!paused&&!editor.active&&modal.hidden&&!game.result&&!document.hidden)
   requestAnimationFrame(frame)
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){engines?.(game,v,false);cannons?.stop()}
+  if(document.hidden)updateAudio(false)
 })
 update();requestAnimationFrame(frame)
 canvas.onpointerleave=()=>{if(!v.drag)v.pointer=null}

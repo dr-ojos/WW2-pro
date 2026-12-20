@@ -1,6 +1,6 @@
 import {supplyMounts} from './mounted-fire.js'
 import {dist,walkable,road,river,houses,sight,dry} from './world.js'
-import {sync} from './soldiers.js'
+import {sync,smallShot} from './soldiers.js'
 export const vehicles={
   sherman:['M4 Sherman',260,19,234,44,2.65],
   churchill:['Churchill VII',335,13.5,232,45,3.1],
@@ -66,7 +66,7 @@ export function operations(g,spawn,hit,fx,report,sound){
     g.airTimer=kind==='bomber'?58:38
     for(let j=0;j<n;j++){
       const dx=(j-(n-1)/2)*(kind==='p47'?10:31)*sign
-      g.shells.push({x:p.x+dx,z:p.z+dx*.37,delay:3.3+dx*sign/100,
+      g.shells.push({x:p.x+dx,z:p.z+dx*.37,delay:3.3+dx*sign/100,strafe:kind==='p47'?j:undefined,
         force:kind==='p47'?23:kind==='stuka'?225:106,radius:kind==='p47'?18:kind==='stuka'?61:44})
     }
   }
@@ -128,7 +128,7 @@ export function operations(g,spawn,hit,fx,report,sound){
       }
       if(b.kind==='mine'){
         const t=g.units.find(u=>u.team&&u.hp&&dist(u,b)<17)
-        if(t){g.damagePost(b,100);hit(t,142,b);sound('boom',b)}
+        if(t){g.damagePost(b,100);hit(t,142,b);sound('mine',b)}
       }
       const gun=guns[b.kind]
       if(!gun&&b.kind!=='bunker')continue
@@ -140,14 +140,19 @@ export function operations(g,spawn,hit,fx,report,sound){
         .sort((a,c)=>Number(c.tank===preferArmor)-Number(a.tank===preferArmor)||dist(a,b)-dist(c,b))[0]
       if(!target)continue
       b.firedAt=g.time;b.cd=gun?.reload??.61;b.aim=Math.atan2(target.z-b.z,target.x-b.x)
-      fx(b,'shot',.16,{tx:target.x,tz:target.z,tank:!!gun,shooter:b,indirect})
+      const shot=gun&&g.firePost?.(b)
+      if(shot)fx(shot.tip,'discharge',2.5,{...shot,seed:Math.round(g.time*997+b.x*19+b.z)})
+      if(!gun){
+        const victim=target.men?.filter(p=>p.hp).sort((a,c)=>dist(a,b)-dist(c,b))[0]
+        smallShot(fx,b,b,victim||target,true,true,g.time)
+      }
       if(indirect){
-        g.shells.push({x:target.x,z:target.z,delay:1+dist(target,b)/420,force:gun.force,radius:gun.radius})
+        g.shells.push({x:target.x,z:target.z,delay:1+dist(target,b)/420,kind:b.kind,force:gun.force,radius:gun.radius})
       }else{
-        if(gun)fx(target,'blast',.75)
+        if(gun)fx(target,'blast',.75,{target,tip:shot?.tip,kind:b.kind})
         hit(target,gun?.force??(target.tank?1:7),b)
       }
-      sound(gun?'boom':'shot',b)
+      sound(gun?'boom':'burst',b)
     }
     service-=dt
     if(service>0)return
@@ -172,6 +177,7 @@ export function operations(g,spawn,hit,fx,report,sound){
         const hospital=near(u,'hospital')
         for(const p of u.men)if(p.hp){
           if(hospital)p.hp=Math.min(p.max,p.hp+2.5)
+          if(supply&&!p.grenades&&!(u.nextGrenade>g.time)){p.grenades=1;used=true}
           if(supply&&p.ammo<p.capacity){p.ammo=Math.min(p.capacity,p.ammo+5);used=true}
         }
         sync(u)

@@ -1,14 +1,20 @@
+import {directHit} from './shot-contact.js'
+import {gunPower} from './recoil.js'
+import {flashBatch} from './weapon-flash.js'
 import {houseFires,vehicleFires} from './flames.js'
 import {plume} from './exhaust.js'
+import {smallArms} from './small-arms.js'
 import {discharge} from './muzzle.js'
 import * as T from 'three'
 import {surface,clamp,onBridge,random} from './world.js'
 import {impactGround,inWater} from './impact-ground.js'
+import {grenadeArt} from './grenade-art.js'
 import {blastPlumes} from './blast-plumes.js'
 
 export function destruction(scene,landscape){
   const ground=impactGround(scene,landscape.clock.ground,refitDebris)
-  const {burst,smoke,fire,flush}=blastPlumes(scene)
+  const {burst,smoke,fire,flames,flush}=blastPlumes(scene)
+  const jets=flashBatch(scene,96,'Fogonazos de cañón')
   const events=[],seen=new WeakSet()
   const matrix=new T.Object3D(),color=new T.Color()
   const light=new T.PointLight(0xff9835,0,85,1.56)
@@ -99,42 +105,62 @@ export function destruction(scene,landscape){
     const {x,z,type}=e
     const burning=type==='wreck',shell=type==='shell',small=type==='dust'
     const deck=onBridge(x,z),water=inWater(x,z)
-    const force=burning?81:shell?104:type==='blast'?27:0
+    const grenade=type==='grenade'
+    const force=burning?81:shell?104:type==='blast'?27:grenade?9:0
     const when=time-(e.total-e.life),seed=Math.floor(x*431+z*13+when*509)
     const y=water?.1:surface(x,z)+(burning?4:.48)
-    const event={x,y,z,when,seed,water,deck,burning,small,shell,tracked:e.tracked,
-      life:small?e.total:burning&&!water?20:water?2.6:shell?6:3.3,size:small?.28:type==='blast'?.57:1}
+    const event={x,y,z,when,grenade,seed,water,deck,burning,small,shell,tracked:e.tracked,
+      life:small?e.total:grenade?2.7:burning&&!water?20:water?2.6:shell?6:3.3,size:small?.28:grenade?.36:type==='blast'?.57:1}
+    if(shell||e.target){
+      event.ordnance=true
+      event.size=shell?(e.kind==='qf25'?.8:1):.54*gunPower(e.kind)
+      if(!water&&e.tip&&(e.target?.tank||e.target?.left!==undefined)){
+        const hit=directHit(e.target,e.tip,new T.Vector3(x,surface(x,z),z),random(seed)())
+        if(hit){
+          // Keep battle damage at the simulation coordinates. Draw the
+          // strike on the exposed face and leave no crater under a tank.
+          event.face=hit.normal
+          event.metal=hit.kind==='metal'
+          Object.assign(event,hit.point)
+          event.life=2.25
+        }
+      }
+    }
     if(burning&&!water)event.fires=vehicleFires(event,e.yaw,e.kind)
     if(force&&water){
       landscape.water.impact(x,z,when,force*.036)
       scatter(event,16)
     }else if(force){
-      const impact={x,z,force,when}
+      const impact={x,z,force,when,damage:e.damage}
       landscape.grove.impact(impact)
       landscape.grass.impact(impact)
       const hit=landscape.village.impact(impact)
       if(hit){
         const previous=events.findIndex(v=>v.house===hit)
         if(previous>=0)events.splice(previous,1)
-        const collapse={house:hit,fires:houseFires(hit),x:hit.x,y:hit.root.position.y+3,z:hit.z,when,seed:seed+937,life:16,
+        // Window fires belong to the facade and stop when its openings disappear.
+        const vented=hit.root.userData.vents?.length
+        const collapse={house:hit,fires:vented?null:houseFires(hit),x:hit.x,y:hit.root.position.y+3,z:hit.z,when,seed:seed+937,life:vented?2.7:16,
           burning:true,collapse:true,deck:false,size:1.27}
         scatter(collapse,19)
         events.push(collapse)
       }
-      scatter(event,ground.mark(event))
+      if(!event.face)scatter(event,ground.mark(event))
     }
     events.push(event)
   }
+  const grenades=grenadeArt(scene,ground)
+  const shots=smallArms(scene,ground,landscape.water,smoke,fire,light,(wood,...args)=>fragment(wood?shard:rock,...args))
   const exhaustPuff=(x,y,z,size,opacity,tint,rot)=>smoke(x,y,z,size,size*.95,opacity,tint,rot,.42)
   return (game,center,span,depth,alpha=0)=>{
-    for(const e of game.effects)if(!seen.has(e)&&['dust','blast','wreck','shell'].includes(e.type)){
+    for(const e of game.effects)if(!seen.has(e)&&['dust','blast','wreck','shell','grenade'].includes(e.type)){
       seen.add(e);spawn(e,game.time)
     }
     rock.count=shard.count=light.intensity=0
     for(const e of game.effects){
       if(e.type!=='exhaust'&&e.type!=='discharge')continue
-      if(!game.units[e.owner]?.visible||Math.abs(e.x-center.x)>span/2+21||Math.abs(e.z-center.z)>depth/2+21)continue
-      if(e.type==='discharge')discharge(e,alpha,smoke,fire,light)
+      if((e.owner!==undefined&&!game.units[e.owner]?.visible)||Math.abs(e.x-center.x)>span/2+21||Math.abs(e.z-center.z)>depth/2+21)continue
+      if(e.type==='discharge')discharge(e,alpha,smoke,fire,light,jets)
       else plume(e,exhaustPuff)
     }
     for(let i=events.length-1;i>=0;i--){
@@ -144,6 +170,10 @@ export function destruction(scene,landscape){
       if(t>e.life){events.splice(i,1);continue}
       if(visible)burst(e,t,light)
     }
+    grenades(game,alpha)
+    shots(game,center,span,depth,alpha)
+    landscape.village.smoulder?.(game.time+alpha/30,center,span,depth,smoke,flames,fire)
+    jets.flush()
     flush()
     for(const m of [rock,shard])if(m.count){
       m.instanceMatrix.needsUpdate=true

@@ -1,5 +1,5 @@
 import {rounds} from './mounted-fire.js'
-import {front,fronts} from './theaters.js'
+import {front} from './theaters.js'
 import {orders,mobile,air,vehicles,guns} from './operations.js'
 import {grade} from './soldiers.js'
 const $=s=>document.getElementById(s)
@@ -7,13 +7,13 @@ const pct=f=>Math.round(f*100)+'%'
 export function command(game,v,selected,report){
   const bar=document.createElement('div')
   bar.id='dispatch';bar.className='panel'
-  bar.innerHTML='<button id="buildPanel">Mando <kbd>B</kbd></button><button id="inspect">Personal <kbd>I</kbd></button><button id="fronts">'+front.name+'</button><span id="stock"></span>'
+  bar.innerHTML='<button id="buildPanel">Mando <kbd>B</kbd></button><button id="inspect">Personal <kbd>I</kbd></button><span id="stock"></span>'
   const drawer=document.createElement('aside')
   drawer.id='drawer';drawer.className='panel';drawer.hidden=true
   $('game').insertBefore(bar,$('modal'));$('game').insertBefore(drawer,$('modal'))
-  $('game').querySelector('h1').textContent=front.title
+  $('game').querySelector('h1').textContent=front.name
   $('game').querySelector('header small').textContent='FRENTE DEL RÍO  ·  '+front.year
-  document.title=front.title+' · '+front.name
+  document.title=front.name+' · '+front.year
   let active='',idx=0
   function hide(){
     if(active)$(active).classList.remove('active')
@@ -23,18 +23,10 @@ export function command(game,v,selected,report){
     if(active===tab){hide();return}
     hide();v.plan=null;v.attack=v.art=false;idx=0
     active=tab;drawer.hidden=false;$(tab).classList.add('active')
-    drawer.innerHTML='<div class="row"><small>'+({buildPanel:'PUESTO DE MANDO',inspect:'PARTE DE UNIDAD',fronts:'TEATRO DE OPERACIONES'})[tab]+'</small><button id="closeDrawer" title="Cerrar">×</button></div><div id="sheet"></div>'
+    drawer.innerHTML='<div class="row"><small>'+({buildPanel:'PUESTO DE MANDO',inspect:'PARTE DE UNIDAD'})[tab]+'</small><button id="closeDrawer" title="Cerrar">×</button></div><div id="sheet"></div>'
     $('closeDrawer').onclick=hide
     const sheet=$('sheet')
-    if(tab==='fronts'){
-      sheet.innerHTML='<p>Al iniciar otro escenario se pierde la partida actual. Los diseños se conservan.</p>'+fronts.map(f=>'<button data-front="'+f.id+'">'+f.name+' · '+f.year+'<span>'+f.title+'</span></button>').join('')
-      for(const b of sheet.querySelectorAll('button'))b.onclick=()=>{
-        const url=new URL(location.href)
-        url.searchParams.set('frente',b.dataset.front)
-        if(url.href===location.href)location.reload()
-        else location.assign(url)
-      }
-    }else if(tab==='buildPanel'){
+    if(tab==='buildPanel'){
       sheet.innerHTML='<div class="cost" id="budget"></div><p>Construye en terreno libre a 150 m de un ingeniero. Los refuerzos aparecen junto a su edificio. Pulsa E para bajar o subir soldados en el jeep (3 plazas) y los camiones (5).</p>'
       for(const [title,keys] of [['BASE',['barracks','depot','hospital','workshop']],['DEFENSA',['bunker','mine','wire']],['CAÑONES Y ARTILLERÍA',Object.keys(guns)],['REFUERZOS',mobile],['APOYO AÉREO',air]]){
         sheet.insertAdjacentHTML('beforeend','<small>'+title+'</small><div class="supply">'+keys.map(key=>'<button data-order="'+key+'" title="'+orders[key][2]+'">'+orders[key][0]+' <em>'+orders[key][1]+'</em></button>').join('')+'</div>')
@@ -60,7 +52,7 @@ export function command(game,v,selected,report){
     }
     update()
   }
-  for(const id of ['buildPanel','inspect','fronts'])$(id).onclick=()=>show(id)
+  for(const id of ['buildPanel','inspect'])$(id).onclick=()=>show(id)
   function update(){
     $('stock').textContent='◆ '+Math.floor(game.stock)
     if(active==='buildPanel'){
@@ -82,7 +74,7 @@ export function command(game,v,selected,report){
       $('roster').innerHTML='<h2>'+vehicles[u.kind][0]+'</h2><p>Blindaje '+pct(u.hp/u.max)+' · Combustible '+pct(u.fuel/100)+'</p><p>'+(u.kind==='jeep'?'Reconocimiento · 465 m':u.truck?'Carga '+u.cargo:'Proyectiles '+u.ammo+' / '+u.capacity)+'</p>'+(u.seats?'<p>Pasajeros '+u.passengers+' / '+u.seats+' · E para subir o bajar</p><p>'+mounted+'</p>':'')
       return
     }
-    $('roster').innerHTML=u.men.map(p=>'<div class="soldier '+(!p.hp?'down':'')+'"><div><b>'+grade(p)+' '+p.name+'</b><span>'+p.state+'</span></div><div>'+p.role+' · '+p.xp+' XP <em>'+p.ammo+' cart.</em></div><div>Salud '+pct(p.hp/p.max)+'<progress value="'+p.hp+'" max="'+p.max+'"></progress> Moral '+pct(p.morale)+'</div></div>').join('')
+    $('roster').innerHTML=u.men.map(p=>'<div class="soldier '+(!p.hp?'down':'')+'"><div><b>'+grade(p)+' '+p.name+'</b><span>'+p.state+'</span></div><div>'+p.role+' · '+p.xp+' XP <em>'+p.ammo+' cart. · '+p.grenades+' gran.</em></div><div>Salud '+pct(p.hp/p.max)+'<progress value="'+p.hp+'" max="'+p.max+'"></progress> Moral '+pct(p.morale)+'</div></div>').join('')
   }
   return {update,hide,toggle:show,get active(){return active}}
 }

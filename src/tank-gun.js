@@ -1,12 +1,43 @@
 import * as T from 'three'
 import {bake} from '../vendor/muster/core/bake.ts'
 import {metre} from './scale.js'
+import {gunPower,recoilDistance} from './recoil.js'
 
-// Stroke in model metres and relative impulse, tuned for the game camera.
-const guns={
-  sherman:[.35,1],churchill:[.34,.86],cromwell:[.34,1.03],
-  panzer:[.39,1.06],panther:[.42,1.08],tiger:[.46,1.13],
-  stug:[.36,.96],t34:[.41,1.11],is2:[.56,1.38]
+// Preserve the authored elevation and the centre of the bore through the
+// carriage transform. The shield, cradle, wheels and trails stay fixed.
+export function extractFieldGun(root){
+  const slide=root.getObjectByName('recoiling-mass')
+  if(!slide)return
+  const frame=new T.Group()
+  root.add(frame)
+  frame.attach(slide)
+  root.remove(frame)
+  const tip=new T.Vector3().fromArray(slide.userData.tip).applyMatrix4(slide.matrix)
+  const axis=new T.Vector3(0,0,1).transformDirection(slide.matrix)
+  const {group}=bake(frame)
+  for(const mesh of group.children)mesh.name='gun-slide'
+  return {tip:tip.toArray(),axis:axis.toArray(),parts:[...group.children]}
+}
+
+export function fieldGun(piece,kind){
+  const parts=piece.children[0].children.filter(o=>o.name==='gun-slide')
+  const tip=new T.Vector3().fromArray(piece.userData.muzzle)
+  const axis=new T.Vector3().fromArray(piece.userData.bore)
+  function recoil(age){
+    const d=recoilDistance(kind,age)
+    for(const part of parts)part.position.copy(axis).multiplyScalar(-d)
+  }
+  function fire(){
+    const origin=piece.localToWorld(tip.clone())
+    const direction=axis.clone().transformDirection(piece.matrixWorld)
+    const vent=[]
+    for(let i=1;i<=9;i++){
+      const age=i*.075
+      vent.push({age,axis:direction,tip:origin.clone().addScaledVector(direction,-metre*recoilDistance(kind,age))})
+    }
+    return {kind,tip:origin,axis:direction,power:gunPower(kind),vent}
+  }
+  return {recoil,fire}
 }
 
 // The muzzle, tube and bore are separate authored meshes. Take whole parts
@@ -44,29 +75,28 @@ export function extractGun(kind,root){
 export function tankGun(model,kind){
   const mount=model.children[kind==='stug'?0:1]
   const parts=mount.children.filter(o=>o.name==='gun-slide')
-  const [stroke,power]=guns[kind]
+  const power=gunPower(kind)
   const tip=new T.Vector3().fromArray(model.userData.muzzle)
   function muzzle(pose,aim,age=0){
     const hull=new T.Euler(pose.pitch,Math.PI/2-pose.yaw,pose.bank,'YXZ')
     const head=new T.Euler(0,kind==='stug'?0:pose.yaw-aim,0)
     const origin=tip.clone()
-    origin.z-=distance(age)
+    origin.z-=recoilDistance(kind,age)
     origin.applyEuler(head).add(mount.position).multiplyScalar(metre).applyEuler(hull)
     origin.add(new T.Vector3(pose.x,pose.y,pose.z))
     const axis=new T.Vector3(0,0,1).applyEuler(head).applyEuler(hull)
-    return {tip:origin,axis,power,age}
-  }
-  function distance(age){
-    if(age<=0||age>=.085+.43*power)return 0
-    // Sharp initial impulse, then a slower, cushioned return to battery.
-    const t=Math.min(1,Math.max(0,(age-.085)/(.43*power)))
-    const offset=age<.085?1-(1-age/.085)**3:1-t*t*(3-2*t)
-    return stroke*offset
+    return {kind,tip:origin,axis,power,age}
   }
   function recoil(age){
-    const offset=distance(age)
+    const offset=recoilDistance(kind,age)
     for(const part of parts)part.position.z=-offset
     return offset
   }
-  return {muzzle,recoil,power}
+  // Sample the interpolated pose (including pitch and traverse) only while
+  // the short flash is attached to the gun. Smoke keeps the launch frame.
+  function mouth(){
+    const start=mount.localToWorld(tip.clone().add(parts[0].position))
+    return {start,direction:new T.Vector3(0,0,1).transformDirection(mount.matrixWorld)}
+  }
+  return {muzzle,recoil,power,mouth}
 }

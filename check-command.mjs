@@ -26,8 +26,8 @@ try{
     console.log(id,message)
     assert.match(message,/construcción|posición|aproximación/)
   }
-  await order('pak',600,235)
-  await order('hospital',440,235)
+  await order('pak',870,292)
+  await order('hospital',440,145)
   await order('workshop',696,623)
   await order('truck')
   await page.locator('#speed').click()
@@ -36,12 +36,6 @@ try{
   await order('bomber',900,430)
   await page.waitForTimeout(1400)
   await shot('aviacion')
-  if(!process.env.SHORT)for(const id of ['ardenas','este','africa']){
-    await page.locator('#fronts').click()
-    await page.locator('[data-front="'+id+'"]').click()
-    await page.waitForURL(url=>url.searchParams.get('frente')===id)
-    await page.waitForTimeout(2100)
-    await shot(id)
-  }
+  assert.equal(await page.locator('#fronts,[data-front]').count(),0)
   assert.equal(errors.length,0)
 }finally{await browser.close()}

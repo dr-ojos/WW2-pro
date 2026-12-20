@@ -1,3 +1,4 @@
+import {channelWidth} from './stalingrad-map.js'
 import * as T from 'three'
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import stoneColor from '../assets/rock_01_diff.jpg'
@@ -11,13 +12,7 @@ import {wear} from './patina.js'
 // Same bank profile for the current, stone placement and shell impacts.
 // At tight bends the painted river used to be wider than the impassable bed.
 export const gradient=z=>(river(z+1)-river(z-1))*.5
-export function bankWidth(z,side){
-  if(bocage)return bocage.plain.width(z,side)
-  const slope=gradient(z),s=side>0?4.9:1.7
-  return 45+8*slope*slope+2.35*Math.sin(z*.061+s)+1.37*Math.sin(z*.157+s*1.7)
-    +.73*Math.sin(z*.31+s*2.3)+.4*Math.sin(z*.69+s*3.1)
-}
-
+export const bankWidth=()=>channelWidth
 // Intersect a rounded body with a few tilted fracture planes. Weld the
 // seams first so the normal remains continuous over worn corners.
 function boulder(seed,detail){

@@ -91,16 +91,113 @@ export function power(put,shadows,x,z,lean,broken,n){
 export function span(put,a,b){
   const broken=!a.anchors.length||!b.anchors.length
   const start=a.anchors.length?a:b,dir=start===a?1:-1
+  const r=random(Math.round(a.x*43+b.z*217))
   start.anchors.forEach((p,i)=>{
-    if(broken&&i%2)return
-    const q=broken?{x:p.x+dir*(3+i),y:p.y-9-i*3,z:p.z-.4}:b.anchors[i]
-    const sag=broken?0:(b.x-a.x)*(.023+.004*Math.sin(i*5+a.x))
+    if(broken){
+      if(i===3)return
+      // Unequal lengths: one torn end hangs in the air, two touch down
+      // and curl along the kerb. A later vehicle hit releases them too.
+      const reach=7+r()*12,slack=12+r()*18,swing=1.4+r()*3.6
+      let last=p
+      for(let j=1;j<=22;j++){
+        const t=j/22,v=Math.min(1,t*1.64),tail=Math.max(0,(t-.61)/.39)
+        const dx=dir*(i===1?3.1*t*(2-t):reach*v+slack*tail)
+        const x=p.x+dx,z=p.z+(i===1?.61*t:swing*v*v+3*tail*Math.sin(7*tail+i))
+        const floor=altitude(x,z)+.12
+        const y=i===1?p.y-14*t:floor+(p.y-floor)*(1-v)**2.24
+        const next={x,y,z}
+        rod(put,last,next,.112,0x211d1a)
+        last=next
+      }
+      return
+    }
+    const q=b.anchors[i]
+    const sag=(b.x-a.x)*(.023+.004*Math.sin(i*5+a.x))
     let last=p
     for(let j=1;j<=10;j++){
       const t=j/10
-      const next={x:p.x+(q.x-p.x)*(broken?t*t:t),y:p.y+(q.y-p.y)*t-4*sag*t*(1-t),z:p.z+(q.z-p.z)*t}
+      const next={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t-4*sag*t*(1-t),z:p.z+(q.z-p.z)*t}
       rod(put,last,next,.061,0x292929)
       last=next
     }
   })
+}
+
+// A shattered support leaves its stump in the footway. The top section,
+// crossarm and ceramic pins land together, with slack leads trailing back.
+export function fallenPower(put,shadows,x,z,radius){
+  const r=random(Math.round(x*281+z*73))
+  const side=r()<.5?-1:1
+  const length=16+r()*4.1,inward=Math.min(radius+1,9+r()*6)
+  const a=Math.asin(inward/length),c=Math.cos(a)*side,s=Math.sin(a)
+  function point(u,v,h){
+    const px=x+c*u-s*v,pz=z+s*u+c*v
+    return {x:px,z:pz,y:altitude(px,pz)+h}
+  }
+  const tone=0x62442d,base=point(.3,0,.62)
+  const tip=point(length,0,.46)
+  rod(put,base,tip,.74,tone,lumber)
+  rod(put,point(1,0,.98),point(length,0,.8),.14,0x997453,lumber)
+  for(let i=0;i<8;i++){
+    const v=r()*.57-.27
+    rod(put,point(1.8,v,.49+r()*.34),point(-r()*2.2,v,.2+r()*.36),.14,i%3?tone:0xe5b97c,lumber)
+  }
+  const arm=length-2.3
+  for(const t of [arm,arm-2.4]){
+    rod(put,point(t,-3.2,.99),point(t,3.2,.99),.46,tone,lumber)
+    for(const k of [-1,1]){
+      rod(put,point(t,k*2.5,.69),point(t-1.83,0,.55),.15,iron,oxide)
+      const p=point(t,k*2.44,1.19)
+      put(p.x,1.25,p.z,.56,.66,.56,k===1?0x9ba59e:0xe1dac6,.19,-a,.22,cylinder,porcelain)
+      put(p.x,1.54,p.z,.67,.16,.67,0x8c988f,.19,-a,.22,cylinder,porcelain)
+    }
+  }
+  for(let j=0;j<3;j++){
+    const v=(j===0?1:-1)*2.44
+    const lead=9+r()*8,loop=2.7+r()*3.7
+    let last=point(j===2?arm-2.4:arm,v,1.54)
+    for(let i=1;i<=19;i++){
+      const t=i/19,u=arm-Math.sin(t*2.5)*loop-lead*t
+      const lateral=v+(3.4+Math.sin(t*7+j)*loop)*Math.sign(v)*t
+      const next=point(u,lateral,.12+1.42*(1-t)**9+.18*Math.sin(t*7)**2)
+      rod(put,last,next,.117,0x221d1a)
+      last=next
+    }
+  }
+  for(let i=0;i<9;i++){
+    const p=point(arm+r()*5-4,(r()-.5)*9,.16)
+    put(p.x,.18,p.z,.28+r()*.43,.32,.39,i%2?0xc5c2ae:iron,r(),r()*3,r(),orb,porcelain)
+  }
+  for(let j=1;j<length;j+=2){
+    const p=point(j,0,0)
+    shadows.push([p.x,p.z,2.15,null,.82])
+  }
+}
+
+// Twist the broken lamp towards the street, leaving the cast base upright.
+export function fallenLamp(put,shadows,x,z,l,side){
+  const r=random(Math.floor(98*x+61*z)),angle=l.angle+(side>0?-.67:.67)
+  const c=Math.cos(angle),s=Math.sin(angle)
+  function point(t,v,y){
+    const px=x+t*c-v*s,pz=z+t*s+v*c
+    return {x:px,z:pz,y:altitude(px,pz)+y}
+  }
+  const dark=0x322d29
+  put(x,1.1,z,1.23,2.2,1.23,dark,0,0,0,cylinder,oxide)
+  rod(put,point(0,0,2.2),point(3.2,0,.45),.49,dark,oxide)
+  rod(put,point(3.2,0,.45),point(15,0,.38),.46,dark,oxide)
+  rod(put,point(14,-2.58,.58),point(14,2.58,.58),.39,iron,oxide)
+  for(const v of [-2,2]){
+    const p=point(15.1,v,0)
+    rod(put,point(14,v,.54),point(16,v,.54),.32,dark,oxide)
+    put(p.x,.59,p.z,1.43,1.78,1.43,dark,0,-angle,Math.PI/2,hood,oxide)
+    for(let i=0;i<9;i++){
+      const q=point(15+r()*5,v+r()*4-2,0)
+      put(q.x,.1,q.z,.39,.14,.29,0xcac8b1,.14,r()*6,r()*.52,box,porcelain)
+    }
+  }
+  for(let i=2;i<=16;i+=2){
+    const p=point(i,0,0)
+    shadows.push([p.x,p.z,1.84,null,.73])
+  }
 }

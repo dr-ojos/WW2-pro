@@ -33,7 +33,9 @@ export function buildQf25(cfg: Qf25Config): THREE.Group {
   const lift = D.platTop;
 
   // --- carriage in the construction frame
-  const em = group([...buildOrdnance(hi), ...buildCradle(hi)], { name: 'elevating-mass' });
+  const slide = group(buildOrdnance(hi), { name: 'recoiling-mass' });
+  slide.userData.tip = [0, D.boreAbove, D.brakeFront];
+  const em = group([slide, ...buildCradle(hi)], { name: 'elevating-mass' });
   em.position.set(0, D.trunY, D.trunZ);
   const spade = buildSpade();
   const carriage = group([buildTrail(hi), spade, buildSaddle(hi), buildShield(), em], { name: 'carriage' });

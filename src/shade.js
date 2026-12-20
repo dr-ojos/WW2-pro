@@ -6,7 +6,7 @@ import {wear} from './weather-map.js'
 // Project soft cloud shadows down the sun direction. Roofs, moving units,
 // ground and water sample the same wind-driven field, independent of zoom.
 // Modulate only the directional light, leaving flashes and point lights alone.
-const cover={normandia:.61,ardenas:.38,este:.49,africa:.16}[front.id]
+const cover={stalingrado:.44,normandia:.61,ardenas:.38,este:.49,africa:.16}[front.id]
 const lightCall='getDirectionalLightInfo( directionalLight, directLight );'
 const lights=ShaderChunk.lights_fragment_begin.replace(lightCall,`
   ${lightCall}

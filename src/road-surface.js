@@ -3,7 +3,7 @@
 // through road and no polygon ends with a hard cap inside another path.
 import * as T from 'three'
 import {linkRoads} from './road-junctions.js'
-import {bocage,W,H,random,lane} from './world.js'
+import {bocage,W,H,random} from './world.js'
 
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
 const lerp=(a,b,t)=>a+(b-a)*t
@@ -91,8 +91,7 @@ export function roads(c,tint,paths){
         const wash=1.22*Math.sin(.23*x-.17*z)+.73*Math.sin(.45*z+.33*x)+.47*Math.sin(.86*z-.71*x)
         // Widen the road into the flared abutment. Match the muddy setts
         // and wheel spacing before the mesh starts to rise from the ground.
-        const site=lane(z)
-        const ramp=Math.abs(z-site.z)<26?smooth((151-Math.abs(x-site.bridge))/63):0
+        const ramp=0
         const border=lerp(width*.5,13.5,ramp)+(grain+wash)*(track?.54:1)*(1-ramp)-d
         const bed=smooth((border+4.5)/7)
         if(!bed)continue

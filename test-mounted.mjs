@@ -16,11 +16,12 @@ for(const kind of ['jeep','truck','zis5']){
   }
   place(left,mg?64:0,mg?0:-64)
   place(right,mg?-64:0,64)
-  const shots=[]
+  const shots=[],sounds=[]
   const tick=seconds=>{
     for(let j=0;j<seconds*30;j++){
       g.time+=1/30
-      mountedFire(v,1/30,g,()=>{},(p,type,life,e)=>shots.push({w:e.shooter,t:g.time}),()=>{})
+      mountedFire(v,1/30,g,()=>{},(p,type,life,e)=>shots.push({w:e.shooter,t:g.time}),
+        (type,origin,count)=>sounds.push({type,count}))
     }
   }
   // In motion the driver follows orders and the mounts respect their arcs.
@@ -31,9 +32,13 @@ for(const kind of ['jeep','truck','zis5']){
   assert(shots.length>=5)
   assert.equal(new Set(shots.map(x=>x.w)).size,mg?1:5)
   if(mg){
+    assert.equal(sounds.length,shots.filter((s,i)=>!i||s.t-shots[i-1].t>.8).length)
+    assert(sounds.every(s=>s.type==='heavy'&&s.count>=4&&s.count<=7))
     assert(shots.some((s,i)=>i&&s.t-shots[i-1].t>.8))
     assert.equal(v.mounts[0].victim.unit,left)
   }else{
+    assert.equal(sounds.length,shots.length)
+    assert(sounds.every(s=>s.type==='shot'))
     for(const w of v.mounts)assert.equal(w.victim.unit,w.side===1?left:right)
   }
   const count=shots.length

@@ -2,7 +2,7 @@ import {winter,desert} from './theaters.js'
 import {figure,demonstrate,demonstrations} from './infantry.js'
 import dirt from '../assets/dirt.jpg'
 import {specimen} from './grove.js'
-import {cottage} from './village.js'
+import {specimenBlock,buildingCount} from './stalingrad-art.js'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js'
@@ -41,6 +41,7 @@ export const defaults={
   panzer:{paint:'#b8a478',camo:'#525b38',accent:'#72452e',coverage:.47,pattern:1.13,wear:1.64,dust:1.31,rough:.72}
 }
 const presets={
+  'Ceniza del Volga':{...defaults,power:2.35,light:'#fff0d6',ambient:1.58,ground:'#ddd8d3',foliage:'#b59a78',walls:'#f4efe6',wood:'#bea795',relief:.92,dustColor:'#876e55'},
   'Valle del río':defaults,
   'Cielo de plomo':{...defaults,power:2.12,light:'#f1f0e8',ambient:1.59,ground:'#e5e6e3',foliage:'#c6c5aa',walls:'#dad5c9',wood:'#d5c7ae',relief:1.18,dustColor:'#65513f',
     sherman:{...defaults.sherman,wear:2.8,dust:2.25,rough:.46},panzer:{...defaults.panzer,wear:2.65,dust:2.06}},
@@ -84,7 +85,7 @@ export function studio(view){
     <div class="strip"><button id="cancel">Cancelar</button><button id="apply" class="apply">Aplicar al juego</button></div></aside>`
   const {renderer,light,landscape}=view
   let art,library=stored(libraryKey,{}),working,active=false,index=0,original=false,old,rig
-  try{art=validate(stored(currentKey,presets[winter?'Frente helado':desert?'Polvo del sur':'Cielo de plomo']))}catch{art=structuredClone(defaults)}
+  try{art=validate(stored(currentKey,presets['Ceniza del Volga']))}catch{art=structuredClone(defaults)}
   function setLighting(s,h,values){
     s.color.set(values.light);s.intensity=values.power;h.intensity=values.ambient
   }
@@ -94,7 +95,7 @@ export function studio(view){
     tank.scale.setScalar(4.15)
     return tank
   }
-  let dirty=true,stage=0,home=4,species=0
+  let dirty=true,stage=0,home=0,species=0
   function update(){
     dirty=true
     const values=active&&!original?working:art
@@ -133,7 +134,7 @@ export function studio(view){
     scene.add(track)
     const ground=new T.Mesh(new T.PlaneGeometry(440,440),new T.MeshStandardMaterial({color:0x222926}))
     ground.rotation.x=-Math.PI/2;ground.position.y=-1.1;ground.receiveShadow=true
-    const models=[displayTank(selected[0]),displayTank(selected[1]),new T.Group(),figure(2,true),figure(3,true),cottage(home),specimen(species)]
+    const models=[displayTank(selected[0]),displayTank(selected[1]),new T.Group(),figure(2,true),figure(3,true),specimenBlock(home),specimen(species)]
     scene.add(hemi,sun,base,grid,ground,...models)
     const controls=new OrbitControls(cam,renderer.domElement)
     controls.minDistance=13;controls.maxDistance=115;controls.maxPolarAngle=1.55
@@ -147,7 +148,7 @@ export function studio(view){
     window.addEventListener('resize',()=>{
       composer.setSize(innerWidth,innerHeight);dirty=true
     })
-    return {scene,cam,hemi,sun,controls,models,composer,track,grid}
+    return {scene,cam,hemi,sun,controls,models,composer,track,grid,base}
   }
   let closeCrew=false,showSeats=false
   function frame(){
@@ -163,7 +164,7 @@ export function studio(view){
           rig.cam.position.set(17,13,41);rig.controls.target.set(0,8.1,0)
         }
       }else if(index===5){
-        rig.cam.position.set(52,49,88);rig.controls.target.set(0,13,0)
+        rig.cam.position.set(-52,49,88);rig.controls.target.set(0,13,0)
       }else if(index===6){
         rig.cam.position.set(31,23,46);rig.controls.target.set(0,13,0)
       }else{
@@ -201,6 +202,7 @@ export function studio(view){
   function replaceModel(model){
     const prior=rig.models[index]
     prior.userData.dismiss?.()
+    if(index===5)prior.children.forEach(m=>m.dispose?.())
     rig.scene.remove(prior)
     if(index===3||index===4){prior.userData.dispose()}
     if(index<2)$(index?'showDE':'showUS').textContent=label(selected[index])
@@ -297,9 +299,9 @@ export function studio(view){
       }
       if(index===5){
         fields('Fachadas',working,[['walls','Tono del edificio']])
-        option('nextHome','Otro edificio',()=>{home=(home+1)%6;stage=0;replaceModel(cottage(home));$('damage').textContent='Dañar'})
+        option('nextHome','Otro edificio',()=>{home=(home+1)%buildingCount;stage=0;replaceModel(specimenBlock(home));$('damage').textContent='Dañar'})
         option('damage',['Dañar','Derrumbar','Restaurar'][stage],()=>{
-          stage=(stage+1)%3;replaceModel(cottage(home,stage))
+          stage=(stage+1)%3;replaceModel(specimenBlock(home,stage))
           $('damage').textContent=['Dañar','Derrumbar','Restaurar'][stage]
         })
       }
@@ -311,10 +313,11 @@ export function studio(view){
       }
       $('params').append(row)
     }else{
-      fields('Paisaje',working,[['ground','Tierra'],['relief','Relieve fino'],['foliage','Vegetación'],['walls','Arquitectura'],['wood','Puentes']])
+      fields('Paisaje',working,[['ground','Tierra'],['relief','Relieve fino'],['foliage','Vegetación'],['walls','Arquitectura'],['wood','Traviesas']])
       const row=document.createElement('div');row.className='strip'
-      for(const [name,x,z,span] of [['Aldea',-385,0,355],['Río',105,0,410],['Colinas',-390,-280,520]]){
-        const button=document.createElement('button');button.textContent=name
+      row.style.flexWrap='wrap'
+      for(const [name,x,z,span] of [['Patio',508,-83,173],['Ruinas',-248,80,132],['Derrumbe',-495,537,149],['Cables',-407,-29,151],['Camión',-263,21,114],['Galería',364,-75,182],['Torre',982,762,207],['Paso a nivel',-45,0,151],['Barrio',458,-250,678],['Molino',735,-897,234],['Estación',165,-72,242],['Sóviets',640,688,240],['Volga',1350,0,420]]){
+        const button=document.createElement('button');button.textContent=name;button.style.flexBasis='28%'
         button.onclick=()=>{view.span=span;Object.assign(view.center,{x,z});view.adjust()}
         row.append(button)
       }
@@ -324,6 +327,7 @@ export function studio(view){
   }
   function choose(i){
     dirty=true;index=i;rig.controls.enabled=i!==2;rig.composer.passes[1].enabled=i!==6
+    rig.base.scale.setScalar(i===5?1.38:1)
     rig.models.forEach((o,j)=>o.visible=i===j)
     $('subject').textContent=i===2?'Mapa de campaña':rig.models[i].name
     $('hint').textContent=i===2?'Selecciona una zona para comprobar la luz y los materiales.':'Arrastra para girar · Rueda para acercar · Clic derecho para desplazar'

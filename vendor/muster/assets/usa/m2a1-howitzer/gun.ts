@@ -319,13 +319,18 @@ export function buildElevatingMass(opts: GunOpts): THREE.Group {
   const arcs = group(elevatingArc(hi));
   const arcR = group([arcs.clone(true)]);
   arcR.scale.x = -1;
-  const parts: THREE.Object3D[] = [
+  const slide = group([
     ...tube(hi),
     ...breechRing(hi),
     ...recuperator(hi),
     ...yoke(0.64, 0.09, 0.093, hi),
     ...yoke(1.36, 0.1, 0.084, hi),
     ...sleigh(hi),
+  ]);
+  slide.name = 'recoiling-mass';
+  slide.userData.tip = [0, BA, D.muzzle];
+  const parts: THREE.Object3D[] = [
+    slide,
     ...cradle(hi),
     arcs,
     arcR,

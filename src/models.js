@@ -1,3 +1,4 @@
+import {markUnit} from './silhouette.js'
 import {suspension} from './suspension.js'
 import {groundTracks} from './ground-contact.js'
 import {metre} from './scale.js'
@@ -5,6 +6,7 @@ import {wheeled} from './operations.js'
 import {squad} from './infantry.js'
 import {vehicle,roll} from './armor.js'
 import * as T from 'three'
+import {surfaces} from './shot-contact.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {armor} from './terrain.js'
 import {footing} from './world.js'
@@ -112,6 +114,7 @@ export function model(scene,u){
   const wheels=wheeled.includes(u.kind)
   let march,tracks,loads,ride,tube
   if(u.tank){
+    surfaces.set(u,root)
     const proxy=new T.Group()
     proxy.scale.setScalar(metre/4.15)
     if(!wheels){
@@ -124,6 +127,7 @@ export function model(scene,u){
     if(!wheels)ride=suspension(u,root.children[0])
     if(u.truck)loads=root.children[0].children[0].children.filter(o=>o.name.startsWith('cargo-'))
   }else march=squad(root,u)
+  markUnit(root,u)
   return (time,k,near=true,alpha=1)=>{
     root.visible=(u.tank||near)&&u.visible&&(u.hp>0||u.tank)
     if(!root.visible)return

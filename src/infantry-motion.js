@@ -2,6 +2,7 @@ import * as T from 'three'
 import bind from '../assets/bind.json' with {type:'json'}
 import motion from '../assets/motion.json' with {type:'json'}
 import {clamp,footing} from './world.js'
+import {releaseTime,recoveryTime} from './grenades.js'
 import {gait,soldierScale} from './posture.js'
 
 const V=(...v)=>new T.Vector3(...v),M=()=>new T.Matrix4()
@@ -14,6 +15,14 @@ const rigs=bind.map(b=>({
 }))
 export const bones=15
 export const ground=footing
+// Loose patrol, high port, resting on one knee, low guard and watch.
+const stances=[
+  {pitch:.54,yaw:1.09,height:-.08,lean:.04,bend:0,width:.04,step:-.04,scan:-.20},
+  {pitch:-.97,yaw:.85,height:.13,lean:-.12,bend:0,width:.025,step:.06,scan:.32},
+  {pitch:.12,yaw:1.24,height:.06,lean:.10,bend:0,width:0,step:0,scan:-.46},
+  {pitch:.42,yaw:.23,height:.16,lean:.20,bend:.18,width:.095,step:.10,scan:.46},
+  {pitch:-.38,yaw:.95,height:.18,lean:-.04,bend:.03,width:.02,step:-.17,scan:-.12}
+]
 const clips={}
 for(const name of ['walk','run','sneak','low','crawl']){
   const frames=motion[name]
@@ -54,7 +63,7 @@ function sample(track,t){
 // Measure heel and toe relative to the ankle in the four original meshes.
 const midStance=.04,lowShift=.21-midStance
 const heel=-.067,toe=.219,ankleHeight=.104
-const neutral={swing:1,lean:0,carry:0,lift:1,width:0}
+const neutral={tempo:1,swing:1,lean:0,carry:0,lift:1,width:0}
 function plant(lock,p,phase,side,width,low,yaw,x,z,size,h,preview){
   const t=(phase+1.5-midStance-side*.5)%1-.5
   const travel=t*p.cycleDistance
@@ -100,6 +109,7 @@ function plant(lock,p,phase,side,width,low,yaw,x,z,size,h,preview){
 
 export function animator(index){
   const rest=rigs[index],matrices=Array.from({length:bones},M)
+  const palm=V(),hands=[M(),M()],transition={}
   const node=new T.Object3D()
   node.channels=Array(motion.run[0].length).fill(0)
   const mixer=new T.AnimationMixer(node),actions={}
@@ -107,7 +117,7 @@ export function animator(index){
     const a=actions[name]=mixer.clipAction(clip)
     a.paused=true;a.weight=0;a.play()
   }
-  const weights={},muzzle=V(),locks=[{foot:V()},{foot:V()}]
+  const weights={},muzzle=V(),bore=V(),locks=[{foot:V()},{foot:V()}]
   let last=-Infinity,phase=0,heading=0
   function update(time,p,preview=false,stride=p.stride,worldX=p.x,worldZ=p.z){
     const dt=time-last
@@ -123,20 +133,43 @@ export function animator(index){
     const aiming=blend('aim',p.aiming?1:0,18),peek=blend('peek',mode==='peek'?1:0,16)
     const brace=blend('brace',p.reacting?1:0,17)
     const limp=blend('limp',mode==='limp'?1:0)
+    const hauling=mode==='drag',drag=blend('drag',hauling?1:0,10)
+    const pulled=blend('pulled',p.pulled?1:0,9)
+    const w=p.watch,stance=w?.stance??style.stance
+    const progress=w?clamp((time-w.changed)/w.duration,0,1):1
+    const weight=smooth(progress,0,1)
+    let pose=stances[stance]||stances[0]
+    let knee=stance===2?1:0
+    if(weight<1){
+      const start=stances[w.previous]
+      for(const key in pose)transition[key]=lerp(start[key],pose[key],weight)
+      pose=transition
+      knee=lerp(w.previous===2?1:0,knee,weight)
+    }
+    const resting=mode==='idle'&&!preview&&style.stance!=null
+    const quiet=mode==='cover'&&!p.target&&!p.reacting&&!(p.underFire>time)
+    const idle=blend('idleWeight',resting ? 1 : quiet ? .5 : 0,6)
+    const scan=idle*(pose.scan+.18*Math.sin(time*(.41+style.tempo*.17)+drift*2))
     const aid=blend('aid',mode==='aid'||mode==='dig'?1:0)
     const cover=blend('cover',mode==='cover'||mode==='peek'?1:0)
-    const kneel=blend('kneel',['aid','dig','kneel','cover','peek'].includes(mode)?1:0)
+    const tuck=cover*(1-peek)*Math.max(0,1-idle*2)
+    // At a quiet parapet vary the height without standing fully exposed.
+    const guarded=quiet&&!p.unit?.target&&!p.covering ? .62+.38*knee : 1
+    const kneel=blend('kneel',resting?knee:mode==='cover'?guarded:['aid','dig','kneel','peek'].includes(mode)?1:0)
     const low=blend('lower',['low','sneak','flinch'].includes(mode)||mode==='limp'&&p.duck?1:0)
     const running=blend('running',mode==='run'||mode==='low'?1:0)
     const move=blend('move',gait[mode]?1:0)
     const lean=blend('lean',p.corner||0,9)
-    const hit=(p.flinchSide||1)*brace
-    const turnTo=p.moving&&!p.aiming?p.heading:p.aim
+    const since=Math.max(0,time-(p.struckAt??-Infinity))
+    const jolt=since<.27?Math.sin(since*11.6)*Math.exp(-since*8):0
+    const bearing=(p.struckFrom??p.aim)-p.aim
+    const hit=(p.flinchSide||1)*brace+jolt*(Math.sin(bearing)+.29*(p.id%2?1:-1))
+    const turnTo=p.moving&&!hauling&&!p.aiming?p.heading:p.aim+(resting?pose.scan*2.5:0)
     const delta=Math.atan2(Math.sin(turnTo-heading),Math.cos(turnTo-heading))
     heading=reset?turnTo:heading+clamp(delta,-dt*10,dt*10)
     const yaw=Math.PI/2-heading
-    const cycle=mode==='limp'?'walk':mode
-    if(gait[mode])phase=stride
+    const cycle=mode==='limp'||hauling?'walk':mode
+    if(gait[mode])phase=hauling?1-stride:stride
     for(const [key,a] of Object.entries(actions)){
       a.time=key==='low'?(phase+lowShift)%1:phase
       a.weight=blend(key,key===cycle?1:0)
@@ -154,7 +187,10 @@ export function animator(index){
       lift=(height-.3*(1-prone))*Math.sin(Math.PI*f)*.33
     }
     const wave=Math.sin(phase*Math.PI*2),breath=Math.sin(time*2.5+drift)
-    const recoil=Math.exp(-Math.max(0,time-p.fired)*21)
+    // Brief shoulder compression and a damped return through the sight line.
+    const elapsed=Math.max(0,time-p.fired)
+    const recoil=elapsed<.32?(1-Math.exp(-elapsed*125))*Math.exp(-elapsed*14)*Math.cos(elapsed*23):0
+    const kick=elapsed<.32?Math.sin(elapsed*16)*Math.exp(-elapsed*12)*(1-prone*.65):0
     // The pelvis turns with the advancing thigh. The other shoulder leads.
     // Capture channels are zero-centred and already cross-faded with the gait.
     const hipYaw=ch[12],hipRoll=ch[13],chestYaw=ch[14],chestRoll=ch[15]
@@ -176,18 +212,23 @@ export function animator(index){
     const support=restWeight*(.7*Math.sin(drift*3)+.3*Math.sin(.85*time+drift))
     const ease=restWeight*(.55+.35*Math.cos(drift*2)+.1*breath)
     // Shift over the weight-bearing leg, with the head lagging the impact.
-    const hipHeight=.896+ch[0]*(1-.53*prone-.2*running)-running*.058-low*.17-kneel*.406+peek*.25-brace*.105-limp*.07*(1+wave)
+    // Wind up over the rear foot, lead with the chest and let the arm follow through.
+    const toss=p.throwing?time-p.throwing.start:-1
+    const freeHands=smooth(toss,0,.27)*(1-smooth(toss,1.02,recoveryTime))
+    const cock=smooth(toss,.25,.63),swingArm=smooth(toss,.61,.98)
+    const windUp=cock*(1-smooth(toss,.59,.79)),follow=smooth(toss,.61,.89)*freeHands
+    const hipHeight=.896-.08*windUp-.054*follow-drag*(.242+.025*Math.sin(phase*Math.PI*4))-idle*pose.bend+ch[0]*(1-.53*prone-.2*running)-running*.058-low*.17-kneel*.406-.09*tuck+peek*.29-brace*.105-limp*.07*(1+wave)
     const hips=V(sway*.64-hipRoll*.085+lean*peek*.11+.049*support,
-      lerp(hipHeight,.177+ch[0]*.26,prone)+lift-.029*ease,-.086*kneel-.05*low-.014*compression-.04*ease)
-    const angle=.04+running*.218+low*.303+kneel*.16+aid*.45+brace*.27+limp*.22-aiming*.07+.115*ease
-    const pitch=lerp(angle,1.26+ch[0]*.32,prone)+variation*(style.lean-.056*jog)
+      lerp(hipHeight,.177+ch[0]*.26,prone)+lift-.029*ease,-.086*kneel-.05*low-.014*compression-.04*ease-.09*drag-.072*windUp+.091*follow)
+    const angle=.04+.41*tuck+.67*drag+idle*pose.lean+running*.218+low*.303+kneel*.16+aid*.45+brace*.27+limp*.22-aiming*.07+.115*ease
+    const pitch=-.16*windUp+.34*follow+lerp(angle,1.26-.27*pulled+ch[0]*.32,prone)+variation*(style.lean-.056*jog)
     const roll=limp*.125*wave+hit*.18-lean*(.075*cover+.29*peek)+bank*.29
-    const twist=(-aiming*.47+lean*cover*.31*(1-peek))*(1-.80*prone)
-    const legYaw=p.moving?clamp(Math.atan2(Math.sin(heading-p.heading),Math.cos(heading-p.heading)),-1.12,1.12):0
+    const twist=-.79*windUp+.62*follow+(-aiming*.47+lean*cover*.31*(1-peek))*(1-.80*prone)
+    const legYaw=p.moving&&!hauling?clamp(Math.atan2(Math.sin(heading-p.heading),Math.cos(heading-p.heading)),-1.12,1.12):0
     const legTurn=blend('legturn',legYaw,14)
     const hipTurn=legTurn*.72+hipYaw*(.8-.67*low)-lead*(.037+.085*low)
     const h=preview?0:ground(worldX,worldZ),size=preview?1:soldierScale(p)
-    const width=.132+low*.045-running*.057+running*style.width
+    const width=.132+idle*pose.width+.075*drag+low*.045-running*.057+running*style.width
     const rotation=turn(.14*kneel+1.32*prone+.075*running+.022*compression,hipTurn,roll*.36+hipRoll*.65)
     // Let the supporting leg compress the pelvis on touchdown, including
     // downhill. Solve before the spine so hands and weapon follow together.
@@ -208,22 +249,22 @@ export function animator(index){
 
     // Separate lumbar and ribcage rotations about anatomical pivots. In a
     // crouched run the spine also carries the side-to-side weight transfer.
-    const shoulderTurn=free*(chestYaw*1.05+drive*.096+lead*.048)*swingScale+.16*support
+    const shoulderTurn=free*(chestYaw*1.05+drive*.096+lead*.048)*swingScale+.16*support+scan*.58
     const shoulderRoll=free*(chestRoll*.91+sideBend*.43)*swingScale+.065*support
     const bend=free*(flex*1.14+.039*compression+.19*launch)
     const waist=matrices[14].copy(transform(rest.pelvis,hips,turn(
       pitch-.093*running+.32*bend,twist*.58+hipTurn*.39+shoulderTurn*.18,
       roll*.76+hipRoll*.18+sideBend*.64)))
     const spine=rest.spine.clone().applyMatrix4(waist)
-    const chest=turn(pitch+.043*running+bend,twist+.057*crawl*wave,roll+shoulderRoll)
+    const chest=turn(pitch+.043*running+bend-.09*kick-.21*jolt*Math.cos(bearing)*(1-.84*prone),twist+.057*crawl*wave,roll+shoulderRoll)
     // Twist around the leaning spine, not the world vertical.
     chest.multiply(M().makeRotationY(shoulderTurn))
     const body=matrices[1].copy(transform(rest.spine,spine,chest))
     const neck=rest.neck.clone().applyMatrix4(body)
     neck.y-=running*(.019+.008*load)
     neck.z+=running*.024
-    const look=(1-aiming)*(1-.71*running)*(.22*Math.sin(time*1.43+drift)+.095*Math.sin(time*.62+drift))
-    const headTurn=turn(-.261+aid*.67+brace*.49+prone*.19+.106*low-recoil*.045+.111*running+.38*bend+.088*ease,
+    const look=scan+.45*windUp-.35*follow+(1-aiming)*(1-.71*running)*(.22*Math.sin(time*1.43+drift)+.095*Math.sin(time*.62+drift))
+    const headTurn=turn(-.261+.39*tuck+.43*drag+aid*.67+brace*.49+prone*.19+.106*low-recoil*.045+.111*running+.38*bend+.088*ease,
       look+lean*.14+.21*shoulderTurn-.30*bank,roll*.56+.34*aiming+.22*shoulderRoll)
     matrices[2].copy(transform(rest.neck,neck,headTurn))
 
@@ -236,15 +277,15 @@ export function animator(index){
     const swing=blend('swing',shoulderTurn,24)
     const bounce=blend('bounce',compression,28)
     const pump=blend('pump',drive*free,25)
-    const carry=turn(.11-.056*running+brace*.28+.062*bounce-.051*pump+.19*ease,
-      .78+.28*running+swing*.85,-.06-.12*low+.76*shoulderRoll-.064*pump)
-    const sight=turn(-recoil*.067,0,0)
+    const carry=turn(.11+idle*pose.pitch-.056*running+brace*.28+.062*bounce-.051*pump+.19*ease,
+      .78+idle*(pose.yaw-.78)+.28*running+swing*.85,-.06-.12*low+.76*shoulderRoll-.064*pump)
+    const sight=turn(-recoil*.078,.009*recoil,0)
     const rot=new T.Quaternion().setFromRotationMatrix(carry).slerp(new T.Quaternion().setFromRotationMatrix(sight),aiming)
     rot.slerp(new T.Quaternion().setFromEuler(new T.Euler(.025-recoil*.05,.73*(1-aiming)+sweep*.37,-.22*(1-aiming),'YXZ')),prone)
     const gun=M().makeRotationFromQuaternion(rot)
     const shoulder=right.clone().add(V(.072,.017,-.017-recoil*.03)).sub(rest.butt.clone().applyMatrix4(gun))
     const grip=hips.clone().add(V(-.128+.037*pump-.12*shoulderRoll,
-      .135+low*.057+running*.107+.01*breath+.026*bounce+.034*pump+variation*style.carry,
+      .135+idle*(pose.height+.028*Math.sin(.92*time+drift)) +low*.057+running*.107+.01*breath+.026*bounce+.034*pump+variation*style.carry,
       .226+pitch*.41+.042*pump+.024*bend))
     grip.y=Math.min(grip.y,right.y-.145)
     grip.z=Math.max(grip.z,right.z+.163)
@@ -266,6 +307,18 @@ export function animator(index){
     }
     weapon.multiplyMatrices(gun.setPosition(grip),rest.gun)
     muzzle.copy(rest.muzzle).applyMatrix4(gun)
+    bore.set(0,0,1).transformDirection(gun)
+    // Free both hands for the shoulder straps. The rifle hangs along
+    // the pack while the hands transfer from the stock to the casualty.
+    const assist=blend('assist',hauling||mode==='aid'&&p.aid?1:0,10)
+    const slingWeight=Math.max(assist,freeHands)
+    const held=slingWeight>.001?weapon.clone():weapon
+    if(slingWeight>.001){
+      const sling=body.clone().multiply(turn(-1.24,-.4,.08).setPosition(-.27,1.12,-.24)).multiply(rest.gun)
+      const rotation=new T.Quaternion().setFromRotationMatrix(held).slerp(new T.Quaternion().setFromRotationMatrix(sling),slingWeight)
+      const position=V().setFromMatrixPosition(held).lerp(V().setFromMatrixPosition(sling),slingWeight)
+      weapon.makeRotationFromQuaternion(rotation).setPosition(position)
+    }
     for(let side=0;side<2;side++){
       const sign=side?-1:1,i=4+5*side,k=2+side*5
       const [hip,knee,ankle,shoulder,elbow,wrist]=rest.limbs[side]
@@ -282,11 +335,16 @@ export function animator(index){
       const flying=Math.max(sole+clearance,.104+.74*riseY)
       const height=lerp(.104+Math.max(0,riseY*.87,Math.sin(angle)*.143),flying,running)
       const foot=V(sign*width,height,
-        reach*(1-.13*running+.48*running*low)+.09*sign*(1-move))
+        reach*(1-.13*running+.48*running*low-.32*drag)+(.09+idle*pose.step)*sign*(1-move))
       // The low capture skims the ground on its forward swing. Keep both
       // ends of the actual mesh clear until the landing roll takes over.
       if(onTrack)foot.y=Math.max(foot.y,sole+.061)
-      foot.lerp(side?V(-.15,.19,-.44):V(.18,.104,.28),kneel)
+      foot.lerp(side?V(-.15,.19+.05*cover,-.44):V(.18,.104,.28),kneel)
+      // Transfer weight one foot at a time during a change of guard.
+      if(resting&&progress<1){
+        const step=clamp(progress*2-side,0,1)
+        foot.y+=.065*Math.sin(step*Math.PI)
+      }
       const bend=clamp((ch[k+3]+.49)*1.7,0,1)*move
       foot.lerp(V(sign*(.19+bend*.26),.167+ch[k+1]*.45,-.79+(.18*bend+.1*ch[k])*move),prone)
       const lock=locks[side],weight=lock.weight
@@ -310,12 +368,37 @@ export function animator(index){
       const boot=weight?lerp(swingPitch,lock.pitch,weight):swingPitch
       const bootYaw=weight?legTurn+weight*Math.atan2(Math.sin(lock.turn-legTurn),Math.cos(lock.turn-legTurn)):legTurn
       matrices[i+2].copy(transform(ankle,foot,turn(boot,bootYaw,.17*sign*prone)))
-      const S=shoulder.clone().applyMatrix4(body),W=wrist.clone().applyMatrix4(weapon)
-      chain(matrices,i+3,shoulder,elbow,wrist,S,W,V(sign*(.48+prone*.26+.092*running)+.13*pump,-1+.11*sign*pump,-.97+prone*1.08-.28*sign*pump))
+      const S=shoulder.clone().applyMatrix4(body),W=wrist.clone().applyMatrix4(held)
+      const hand=hands[side].copy(held)
+      if(assist>.001){
+        const pull=V(sign*.18,.428+.022*wave,.65)
+        const dress=V(sign*.14,.24+.055*Math.sin(5*time+side),.79)
+        W.lerp(dress.lerp(pull,drag),assist)
+        const span=W.clone().sub(S),max=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)-.008
+        if(span.length()>max)W.copy(S).addScaledVector(span,max/span.length())
+        const rotation=new T.Quaternion().setFromRotationMatrix(held)
+          .slerp(new T.Quaternion().setFromRotationMatrix(turn(.72,-.19*sign)),assist)
+        transform(wrist,W,hand.makeRotationFromQuaternion(rotation))
+      }
+      const armPole=V(sign*(.48+prone*.26+.092*running)+.13*pump,-1+.11*sign*pump,-.97+prone*1.08-.28*sign*pump)
+      if(freeHands){
+        const a=-1.04+2.99*swingArm
+        const arc=V(-.14+.23*swingArm,.54*Math.cos(a),.54*Math.sin(a))
+        const handTarget=side?V(.11,-.24,.27).lerp(arc,cock):
+          V(-.12,-.215,.27).lerp(V(.08,.02,.49),windUp).lerp(V(.15,-.37,.06),follow)
+        const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)-.008
+        W.lerp(handTarget.clampLength(0,reach).add(S),freeHands)
+        if(side)armPole.lerp(V(-1,-.23,.42),cock*freeHands)
+        const q=new T.Quaternion().setFromRotationMatrix(hand)
+          .slerp(new T.Quaternion().setFromRotationMatrix(turn(side?-.7+1.7*swingArm:.1,.2*sign)),freeHands)
+        transform(wrist,W,hand.makeRotationFromQuaternion(q))
+        if(side)palm.copy(W).add(V(0,.05*cock,.055))
+      }
+      chain(matrices,i+3,shoulder,elbow,wrist,S,W,armPole)
     }
     return yaw
   }
-  return {matrices,update,muzzle,
+  return {matrices,hands,palm,update,muzzle,bore,
     get packSwing(){return .025+.055*weights.move+.083*weights.bounce}
   }
 }

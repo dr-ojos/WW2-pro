@@ -1,51 +1,15 @@
+import {shellImpact} from './shell-impact.js'
 import {flameLayer,detonation,firelight} from './flames.js'
 import * as T from 'three'
 import {clamp,random} from './world.js'
 import {desert,winter} from './theaters.js'
-import {offset,cos,sin} from './camera.js'
+import {right,down,cos,sin} from './camera.js'
+import {sheet,flipbook} from './flipbook.js'
+import wisps from '../assets/vfx/WispySmoke01_8x8.png'
 
-const right=offset(1,0),down=offset(0,1)
-
-// Bake a second row for soot. Warp a cluster of lobes, then sample its
-// relief towards the sun. The folds behind a ridge stay in deep shadow.
-function sootTile(data,n,tile,noise){
-  const r=random(390+tile*128)
-  const lobes=[[0,0,.244]]
-  for(let j=0;j<13;j++){
-    const a=j*2.4+r()*.66,d=.12+r()*.126
-    lobes.push([d*Math.cos(a),d*Math.sin(a),.105+r()*.095])
-  }
-  const relief=new Float32Array(n*n)
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const u=(i+.5)/n,v=(j+.5)/n
-    const x=u-.5+.136*noise[0](u,v)+.06*noise[2](u,v)
-    const y=v-.5+.136*noise[1](u,v)+.06*noise[2](v,u)
-    let h=0
-    for(const [cx,cy,radius] of lobes){
-      h=Math.max(h,radius*radius-(x-cx)**2-(y-cy)**2)
-    }
-    const detail=noise[2](u,v)+.55*noise[3](u,v)+.29*noise[4](u,v)+.15*noise[5](u,v)
-    const depth=Math.sqrt(h)+.066*detail
-    relief[i+n*j]=depth
-    const o=((n+j)*n*4+tile*n+i)*4
-    data[o+1]=255*clamp(depth*5,0,1)
-    data[o+2]=255*clamp(.49+detail*.86,0,1)
-    data[o+3]=255*clamp((depth-.009)*7.6,0,1)*clamp(Math.min(i,j,n-1-i,n-1-j)/17,0,1)
-  }
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const k=i+n*j,h=relief[k]
-    let exposure=0
-    for(const step of [5,11,20,35]){
-      const ahead=relief[Math.max(i-step,0)+n*Math.min(j+step,n-1)]
-      exposure+=clamp(.32+(h-ahead)*n*.66/step,0,1)*.25
-    }
-    data[((n+j)*n*4+tile*n+i)*4]=255*clamp(exposure+.22*(j-i)/n,0,1)
-  }
-}
-
-// Keep dust, water, muzzle flashes and exhaust on the first row.
+// Dust, water, muzzle flashes and exhaust still share the procedural atlas.
 function billows(){
-  const n=192,r=random(6581),data=new Uint8Array(4*n*2*n*4)
+  const n=192,r=random(6581),data=new Uint8Array(4*n*n*4)
   for(let tile=0;tile<4;tile++){
     const layers=[5,10,21,42,84,166].map(size=>{
       const row=size+1,grid=Float32Array.from({length:row*row},r)
@@ -55,7 +19,6 @@ function billows(){
         return (grid[k]*(1-s)+grid[k+1]*s)*(1-t)+(grid[k+row]*(1-s)+grid[k+row+1]*s)*t-.5
       }
     })
-    sootTile(data,n,tile,layers)
     const density=new Float32Array(n*n)
     for(let j=0;j<n;j++)for(let i=0;i<n;i++){
       const u=(i+.5)/n,v=(j+.5)/n
@@ -73,7 +36,7 @@ function billows(){
       data[o+3]=255*clamp(d*3.5,0,1)*clamp(Math.min(i,j,n-1-i,n-1-j)/14,0,1)
     }
   }
-  const tex=new T.DataTexture(data,n*4,n*2)
+  const tex=new T.DataTexture(data,n*4,n)
   tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
   tex.generateMipmaps=true;tex.needsUpdate=true
   return tex
@@ -85,14 +48,17 @@ const fieldShader=`
   varying vec4 pigment;
   varying float soft;
   uniform sampler2D atlas;
+  uniform sampler2D wisps;
+  varying float frame;
+  ${flipbook}
   vec4 sampleCloud(){
-    vec4 field=texture2D(atlas,stamp);
     if(soft<0.){
-      float density=.56*field.g+.44*field.b;
-      field.a*=smoothstep(-soft-.34,-soft+.12,density);
-    }else{
-      field.a=mix(field.a,field.b,soft);
+      vec4 field=sequence(wisps,vec2(8.),stamp,frame);
+      field.a*=smoothstep(-soft-.38,-soft+.28,field.a);
+      return field;
     }
+    vec4 field=texture2D(atlas,stamp);
+    field.a=mix(field.a,field.b,soft);
     return field;
   }`
 
@@ -104,17 +70,18 @@ function layer(scene,atlas,fire){
   for(const [i,key] of ['origin','shape','tint'].entries())g.setAttribute(key,new T.InterleavedBufferAttribute(buffer,4,i*4))
   const m=new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:fire?T.AdditiveBlending:T.NormalBlending,
-    uniforms:{atlas:{value:atlas}},
+    uniforms:{atlas:{value:atlas},wisps:{value:fire?null:sheet(wisps)}},
     vertexShader:`
       attribute vec4 origin,shape,tint;
       varying vec2 stamp;
       varying vec4 pigment;
-      varying float soft;
+      varying float soft,frame;
       void main(){
         vec4 center=viewMatrix*vec4(origin.xyz,1.);
         float c=cos(shape.z),s=sin(shape.z);
         center.xy+=mat2(c,s,-s,c)*(position.xy*shape.xy);
-        stamp=vec2((origin.w+uv.x)*.25,(uv.y+float(shape.w<0.))*.5);
+        stamp=shape.w<0.?uv:vec2((origin.w+uv.x)*.25,uv.y);
+        frame=origin.w;
         pigment=tint;
         soft=shape.w;
         gl_Position=projectionMatrix*center;
@@ -130,7 +97,7 @@ function layer(scene,atlas,fire){
           gl_FragColor=vec4(pigment.rgb*mix(hot,vec3(1.),soft),alpha);
         `:`
           if(soft<0.){
-            float light=.105+2.58*pow(field.r,2.5);
+            float light=.21+3.6*field.r*field.r;
             gl_FragColor=vec4(pigment.rgb*light,alpha);
           }else{
             gl_FragColor=vec4(pigment.rgb*(.15+1.74*field.r*field.r),alpha);
@@ -165,7 +132,7 @@ function layer(scene,atlas,fire){
   function puff(x,y,z,w,h,opacity,tint,angle,soft=0,tile=0){
     if(opacity<.009||count>=capacity)return
     const o=count++*12,a=buffer.array
-    a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=tile%4
+    a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=soft<0.?tile%64:tile%4
     a[o+4]=w;a[o+5]=h;a[o+6]=angle;a[o+7]=soft
     color.set(tint).toArray(a,o+8);a[o+11]=opacity
   }
@@ -183,10 +150,10 @@ export function blastPlumes(scene){
   const flames=flameLayer(scene)
   const atlas=billows(),smoke=layer(scene,atlas,false),fire=layer(scene,atlas,true)
   const dust=desert?0xdcb386:winter?0xe4e6e7:0xb89c7a
-  // Negative softness selects the soot row. As each parcel thins, its
-  // least dense portions break up before the heavier folds.
+  // Negative softness selects animated soot. Each parcel erodes and
+  // rolls through the simulation at its own rate, including in shadows.
   function soot(x,y,z,w,h,opacity,tint,angle,erosion,tile){
-    smoke(x,y,z,w,h,opacity,tint,angle,-.015-erosion,tile)
+    smoke(x,y,z,w,h,opacity,tint,angle,-.015-erosion,tile*17+erosion*21)
   }
   function column(e,t,fade){
     const {x,y,z,seed,burning,life,size:s}=e
@@ -194,34 +161,35 @@ export function blastPlumes(scene){
     const lean=(r()-.5)*12,stretch=.79+r()*.45,spreadScale=.76+r()*.56
     const breeze=1.7+r()*1.4
     const period=burning?5.6:life
+    const source=e.fires?.[0]
     // Early hot gases surge upwards. Heavier, slower trails connect the
     // head to the impact, then settle and uncover the crater.
-    for(let j=0;j<(burning?36:24);j++){
+    for(let j=0;j<(burning?27:19);j++){
       const phase=r(),speed=r(),reach=r(),a=r()*6.28,roll=r()-.5
       const head=j<9,stem=j>=16
-      const age=burning?(t+phase*period)%period:t-phase*(head?.16:stem?.66:.36)
+      const age=burning?(t+(j+phase)*period/27)%period:t-phase*(head?.16:stem?.66:.36)
       if(age<0||age>t+.025)continue
       const f=age/period
       const lift=1-Math.exp(-age*1.8)
-      const rise=burning?age*(10+speed*5):
+      const rise=burning?age*(10+speed*4):
         s*stretch*(lift*(head?16:stem?2:8)+age*3.3)*(speed*.73+.6)
-      const spread=s*spreadScale*(head?9:stem?7:8)*(.36+reach)*(lift+age*.19)
+      const spread=s*spreadScale*(burning?.53:1)*(head?9:stem?7:8)*(.36+reach)*(lift+age*.19)
       const angle=a+roll*age*.86
-      const drift=age*(breeze+age*(.54+speed*.78))
-      const px=x+Math.cos(angle)*spread+drift+lean*lift*s
-      const pz=z+Math.sin(angle)*spread-age*(1.1+reach*2.4)
-      const w=s*(5+lift*(head?11:stem?6:8)+age*3.4)*(.75+speed*.53)
+      const drift=age*(breeze+age*(.42+speed*.43))
+      const px=(source?.x??x)+Math.cos(angle)*spread+drift+lean*lift*s
+      const pz=(source?.z??z)+Math.sin(angle)*spread+drift*.33
+      const w=s*(burning?1.26:1)*(5+lift*(head?11:stem?6:8)+age*3.4)*(.75+speed*.53)
       const shade=burning?(head?0x3c3b3a:0x29282a):
         head?(speed>.54?0x554e46:0x393639):stem?0x39312a:0x262425
       const density=burning?1-f:Math.max(0,1-f*(stem?1.55:head?.93:1.14))
-      const opacity=Math.min(age*6,1)*fade*density**1.17
-      soot(px,y+rise+2,pz,w,w*(1.05+reach*.32),opacity,shade,roll*.78+Math.sin(angle)*.26,
-        f*f*(.77+reach*.44)+.13*phase,j)
+      const opacity=Math.min(age*6,1)*fade*density**(burning?.83:1.17)
+      soot(px,(source?.y??y)+rise+2,pz,w,w*(1.05+reach*.32),opacity,shade,roll*.78+Math.sin(angle)*.26,
+        f*f*(.77+reach*.44)+.13*phase,j+age*(.41+.17*speed))
       // Wisps peel away from the rising column. Lower eddies lag behind
       // in the lee of the crater and merge with the dust.
       if(j%4===0){
         const trail=stem?.24:.82
-        smoke(px-drift*(1-trail),y+rise*trail+2,pz,w*1.72,w*1.43,
+        smoke(px-drift*(1-trail),(source?.y??y)+rise*trail+2,pz,w*1.72,w*1.43,
           opacity*.31,stem?0x55453a:0x423f3b,angle,.04,j/4)
       }
     }
@@ -234,9 +202,14 @@ export function blastPlumes(scene){
       smoke(x+t,y+t,z,width,width*(e.tracked?.41:.65),fade*.4,dust,.2+t,.42)
       return
     }
-    if(t<.64&&!water){
+    if(e.ordnance){
+      shellImpact(e,t,smoke,fire,flames,light,dust)
+      if(!water&&!e.face)column(e,t,fade)
+      return
+    }
+    if(t<1.27&&!water&&!e.collapse){
       detonation(flames,fire,e,t)
-      const intensity=3200*(1-t/.64)**2*s*s
+      const intensity=(e.burning?2350:1440)*Math.max(0,1-t/(e.burning?.43:.26))**3*s*s
       if(intensity>light.intensity){light.position.set(x,y+6,z);light.intensity=intensity}
     }
     // Dust travels out low and fast. Above it the erupting soil separates
@@ -247,12 +220,12 @@ export function blastPlumes(scene){
         const a=j*2.4+spread()*.6,d=(10+spread()*17)*s*(1-Math.exp(-t*4))
         const w=s*(4+t*11)*(1+spread()*.6)
         smoke(x+d*Math.cos(a)+t*2,y+1+t*2,z+d*Math.sin(a),w,w*.56,
-          .61*(1-t/2.7)**1.6,water?0xd4e3e7:dust,spread()-.5,.23,j)
+          (water?.61:.39)*(1-t/2.7)**1.6,water?0xd4e3e7:winter?0xbcb4a5:dust,spread()-.5,.23,j)
       }
     }
     if(t<1.32){
       const jets=random(seed+941)
-      for(let j=0;j<13;j++){
+      for(let j=0;j<(water?13:e.burning?6:e.grenade?7:11);j++){
         const angle=j*2.4+jets()*.9,v=(12+jets()*42)*s,vy=(26+jets()*59)*s
         const flight=(1-Math.exp(-t*2.7))*.47
         const dx=Math.cos(angle)*flight*v,dz=Math.sin(angle)*flight*v
@@ -262,8 +235,6 @@ export function blastPlumes(scene){
         if(!water&&decay>0){
           soot(x+dx*.58,y+flight*vy*.58,z+dz*.58,s*(2.2+t*7),len*1.3,
             decay,0x29211b,lean,t*.42,j)
-          fire(x+dx*.78,y+flight*vy*.78,z+dz*.78,.85*s,len*.93,
-            decay**2*(.6+.55*(j%3)),0xffc778,lean,.27,j)
         }
         for(let k=0;k<6;k++){
           const f=.16+k*.164,d=flight*v*f
@@ -277,9 +248,9 @@ export function blastPlumes(scene){
         }
       }
     }
-    if(water)return
+    if(water||e.collapse&&!e.fires)return
     column(e,t,fade)
     firelight(flames,fire,e,t,light)
   }
-  return {smoke,fire,burst,flush(){smoke.flush();flames.flush();fire.flush()}}
+  return {smoke,fire,flames,burst,flush(){smoke.flush();flames.flush();fire.flush()}}
 }

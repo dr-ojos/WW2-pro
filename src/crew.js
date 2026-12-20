@@ -1,5 +1,6 @@
 import {seats,station,transit,riderPhase} from './transport.js'
 import * as T from 'three'
+import {flashBatch} from './weapon-flash.js'
 import {crewFigure} from './infantry.js'
 import {rigs,chain,turn,transform} from './infantry-motion.js'
 import {guns} from './operations.js'
@@ -117,45 +118,23 @@ function drill(time,i,jeep,side){
     pitch:jeep?.015:.048,shotAt:t>2.25&&t<4?time-(t-2.25)%(jeep?.15:1.24):-Infinity}
 }
 
-// A hot core and two fading lobes follow the bore in model space.
-let flare
-function flashMaterial(){
-  const canvas=document.createElement('canvas')
-  canvas.width=canvas.height=64
-  const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(32,32,0,32,32,32)
-  for(const [at,c] of [[0,'#ffffed'],[.14,'#fff5bd'],[.32,'#ffb03eb8'],[.65,'#fc651433'],[1,'#f65b0000']])gradient.addColorStop(at,c)
-  ctx.fillStyle=gradient
-  ctx.fillRect(0,0,64,64)
-  return new T.SpriteMaterial({map:new T.CanvasTexture(canvas),blending:T.AdditiveBlending,depthWrite:false})
-}
-function muzzleFlash(group,mg){
-  const jet=new T.Group()
-  group.add(jet)
-  for(const [z,size] of [[.23,1.19],[.64,1.65],[1.04,1.05],[1.32,.64]]){
-    const sprite=new T.Sprite(flare??=flashMaterial())
-    sprite.position.z=z;sprite.scale.setScalar(size)
-    jet.add(sprite)
-  }
-  jet.visible=false
-  return (w,time,point,axis)=>{
-    jet.visible=!!point&&time-w.shotAt<.061
-    if(!point)return
-    if(!w.preview)w.muzzle=group.localToWorld(point.clone())
-    if(!jet.visible)return
-    jet.scale.setScalar((mg?.119:.068)*(1+.23*sin(141*w.shotAt)))
-    jet.quaternion.setFromUnitVectors(V(0,0,1),axis)
-    jet.position.copy(point)
-  }
-}
-
 function passengers(group,kind,id,preview){
   const jeep=kind==='jeep',rest=rigs[2],mount=jeep&&group.parent.children[1]
+  const flashes=preview?flashBatch(group,seats[kind]):null
+  function muzzle(w,time,point,axis){
+    if(preview){
+      const seed=Math.floor(w.shotAt*1000)%89
+      if(time-w.shotAt<.055)flashes.emit(point,axis,(jeep?.92:.68)*(1+.18*sin(seed)),(time-w.shotAt)/.055,seed,1)
+    }else{
+      w.muzzle=group.localToWorld(point)
+      w.bore=axis.transformDirection(group.matrixWorld)
+    }
+  }
   const riders=new T.Group()
   riders.name='Pasajeros'
   group.add(riders)
   const people=Array.from({length:seats[kind]},(_,i)=>{
     const gunner=jeep&&i===0
-    const flash=(gunner||!jeep)?muzzleFlash(group,gunner):null
     const man=soldier(riders,2,gunner?'Artillero M2':'Pasajero '+(i+1),id*7+i*3+(kind==='zis5'?13:6),!gunner)
     const {x,y,z,side,out,landing}=station(kind,i)
     const seated=jeep?(i===1?-.055:side*.125):-side*PI/2
@@ -163,7 +142,7 @@ function passengers(group,kind,id,preview){
     const bones=man.mesh.userData.pose.matrices
     return (time,unit)=>{
       man.mesh.visible=preview||i<unit.passengers
-      if(!man.mesh.visible){flash?.();return}
+      if(!man.mesh.visible)return
       man.resize(unit?.aboard?.[i]?.drift??riderPhase(kind,id,i))
       const t=time+man.phase,step=preview?0:transit(unit,i,time)
       const w=preview?drill(time,i,jeep,side):unit.mounts?.[i]
@@ -182,7 +161,7 @@ function passengers(group,kind,id,preview){
         const release=smooth(step,0,.35),a=w?.yaw??0
         mount.rotation.set((w?.pitch??0)-kick*.023,a,0,'YXZ')
         const at=(x,y,z)=>V(x,y,z).applyEuler(mount.rotation).add(mount.position)
-        if(w)flash(w,time,at(0,.1,1.33),V(0,0,1).applyEuler(mount.rotation))
+        if(w)muzzle(w,time,at(0,.1,1.33),V(0,0,1).applyEuler(mount.rotation))
         const yaw=T.MathUtils.lerp(a*.78-.12,PI/2,swing)
         hip.lerp(V(.156-.24*a,1.298+sway,-1.202+.08*a*a),1-release)
         const hands=[1,-1].map(s=>at(s*.07,.09,-.56).lerp(
@@ -223,19 +202,19 @@ function passengers(group,kind,id,preview){
         if(span.length()>reach)grip.addScaledVector(span,reach/span.length()-1)
       }
       weapon.multiplyMatrices(gun.setPosition(grip),rest.gun)
-      if(flash&&w){
-        if(lift)flash(w,time,world(rest.muzzle.clone().applyMatrix4(gun)),V(0,0,1).transformDirection(gun).applyAxisAngle(up,yaw))
-        else flash()
-      }
+      if(w&&lift)muzzle(w,time,world(rest.muzzle.clone().applyMatrix4(gun)),V(0,0,1).transformDirection(gun).applyAxisAngle(up,yaw))
       man.pose(time,hip,yaw,lean,T.MathUtils.lerp(.45*sin(.73*t)+.13*cos(t*1.43),-.087,aim),
         .085+.075*sin(t*1.15)*(1-aim),null,feet,step<.49&&lift<.41,weapon)
       bones[16].copy(weapon)
     }
   })
-  return (time,unit)=>{
+  const update=(time,unit)=>{
     riders.visible=preview||unit.passengers>0
     for(const pose of people)pose(time,unit)
+    flashes?.flush()
   }
+  update.dispose=()=>flashes?.dispose()
+  return update
 }
 
 function driver(group,kind,id){
@@ -347,6 +326,7 @@ export function manVehicle(model,kind,id=0,preview=false){
   group.traverse(m=>{if(m.isSkinnedMesh)men.push(m)})
   let last=-Infinity,detail
   model.userData.dismiss=()=>{
+    carried?.dispose()
     group.removeFromParent()
     for(const m of men)m.userData.dispose()
   }

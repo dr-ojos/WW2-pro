@@ -63,7 +63,12 @@ export function trackTrails(scene){
         vec3 earth=soil*(.58+soilNoise.b+.52*(grit.r-.5))*(1.-.67*link);
         float scuff=1.-smoothstep(.04,.24,abs(fract(phase)-.23));
         earth+=vec3(.056,.037,.018)*scuff*detail*grit.g;
-        gl_FragColor=vec4(earth,alpha);
+        // Broken ridges of mud squeezed out beside fresh track shoes.
+        float spill=smoothstep(1.,1.15,pressure)*smoothstep(.8,1.08,side)*(1.-smoothstep(1.11,1.64,side));
+        float chunks=smoothstep(.38,.67,grit.b+.42*(soilNoise.r-.5)+.15*link);
+        float ridge=spill*chunks;
+        earth=mix(earth,soil*(1.12+2.5*grit.g),ridge);
+        gl_FragColor=vec4(earth,min(1.,alpha+.76*fade*ridge));
         #include <colorspace_fragment>
       }`,
     transparent:true,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,
@@ -95,7 +100,7 @@ export function trackTrails(scene){
         const cx=dx-offset*Math.sin(a),cz=dz+offset*Math.cos(a)
         const lx=last.x-offset*Math.sin(last.yaw),lz=last.z+offset*Math.cos(last.yaw)
         const travel=Math.hypot(cx-lx,cz-lz,trackSurface(cx,cz)-trackSurface(lx,lz))/(pitch*metre)
-        for(let end=0;end<2;end++)for(const side of [-1.3,1.3]){
+        for(let end=0;end<2;end++)for(const side of [-1.72,1.72]){
           const b=end?a:last.yaw,r=width*metre*.5*side
           const sx=(end?cx:lx)-r*Math.sin(b),sz=(end?cz:lz)+r*Math.cos(b)
           const buf=data.array

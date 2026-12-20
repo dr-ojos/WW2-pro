@@ -4,8 +4,16 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --legal-comments=eof --loader:.jpg=dataurl --loader:.png=dataurl --loader:.bin=binary --loader:.mp3=binary --outfile=frente.js",
-    "test": "node test-terrain-light.mjs && node test-normandy.mjs && node test-motion.mjs && node test-field.mjs && node test-operations.mjs && node test-transport.mjs && node test-mounted.mjs && node test-orders.mjs && node test-fronts.mjs && node test.mjs",
+    "test": "node test-terrain-light.mjs && node test-stalingrad.mjs && node test-garrison.mjs && node test-blocks.mjs && node test-impacts.mjs && node test-overrun.mjs && node test-motion.mjs && node test-field.mjs && node test-grenades.mjs && node test-squad-ai.mjs && node test-operations.mjs && node test-transport.mjs && node test-mounted.mjs && node test-orders.mjs && node test-fronts.mjs && node test.mjs",
+    "test:heavy": "node check-heavy.mjs",
+    "test:shots": "node check-shots.mjs",
+    "test:impact-audio": "node check-impact-audio.mjs",
+    "test:window-fire": "node check-window-fire.mjs",
+    "test:collapse": "node check-collapse.mjs",
+    "test:overrun": "node check-overrun.mjs",
+    "test:stalingrad": "node check-stalingrad.mjs",
     "test:motion": "node check-motion.mjs",
+    "test:camera": "node check-camera.mjs",
     "test:field": "node check-field.mjs",
     "test:orders": "node check-orders.mjs",
     "test:command": "node check-command.mjs",
@@ -13,12 +21,15 @@
     "test:suspension": "node check-suspension.mjs",
     "test:engines": "node check-engines.mjs",
     "test:cannons": "node check-cannons.mjs",
+    "test:grenades": "node test-grenades.mjs && node check-grenades.mjs",
+    "test:combat-audio": "node check-combat-audio.mjs",
     "test:transport": "node check-transport.mjs",
     "test:crew": "node check-crew.mjs",
     "test:armor": "node check-armor.mjs",
     "test:art": "node check-art.mjs",
-    "portable": "npm run build && node tools/portable.mjs",
-    "figures": "esbuild tools/figures.js --bundle --format=esm --platform=node --outfile=node_modules/.cache/figures.mjs && node node_modules/.cache/figures.mjs"
+    "portable": "npm run build && node tools/plan.mjs && node tools/portable.mjs",
+    "figures": "esbuild tools/figures.js --bundle --format=esm --platform=node --outfile=node_modules/.cache/figures.mjs && node node_modules/.cache/figures.mjs",
+    "test:blocks": "node check-blocks.mjs"
   },
   "dependencies": {
     "three": "^0.186.0"

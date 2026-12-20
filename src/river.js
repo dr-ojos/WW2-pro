@@ -237,9 +237,9 @@ function ribbon(){
     if(z>-H/2)length+=Math.hypot(rowStep,x-river(z-rowStep))
     const i=pos.length/3
     for(const side of [-1,1]){
-      pos.push(x+side*62,level,z)
+      pos.push(x+side*(bankWidth(z,side)+4),level,z)
       flow.push(slope,1)
-      channel.push(side*62,length,bankWidth(z,-1),bankWidth(z,1))
+      channel.push(side*(bankWidth(z,side)+4),length,bankWidth(z,-1),bankWidth(z,1))
     }
     if(i)indices.push(i-2,i,i-1,i-1,i,i+1)
   }
@@ -324,14 +324,14 @@ export function riverWater(scene,clock,bank,objects,treeBatches){
       const {k,span,widthX,widthZ}=layout
       uniforms.uDetail.value=T.MathUtils.smoothstep(k,3,13)
       uniforms.uMirrorFade.value=T.MathUtils.smoothstep(k,1.6,4.3)
-      const near=Math.abs(center.x-river(center.z))<widthX*.5+widthZ*.57+75
+      const near=Math.abs(center.x-river(center.z))<widthX*.5+widthZ*.57+bankWidth(center.z,-1)+30
       mesh.visible=near
       drift?.(clock.value,near?uniforms.uDetail.value:0)
       if(!near||!uniforms.uMirrorFade.value)return
       // Moving ripples distort this static projection in the fragment shader.
       // Redraw only on camera changes and when an impact moves the tree batches.
       const version=treeBatches.reduce((n,m)=>n+m.instanceMatrix.version,0)
-      const key=[center.x,center.z,span,layout.depth,version].join()
+      const key=[center.x,center.z,span,layout.depth,layout.yaw,version].join()
       if(lastKey===key)return
       lastKey=key
       mirror.copy(cam)

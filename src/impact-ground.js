@@ -95,8 +95,8 @@ export function impactGround(scene,plane,refitDebris){
   }
   function mark(e){
     const {x,z,seed,deck}=e,r=random(seed+679)
-    const radius=(e.burning?17:e.shell?24:10)*(.87+r()*.29)
-    const depth=deck?0:e.shell?2.18:e.burning?.56:.35
+    const radius=(e.burning?17:e.shell?24:e.grenade?5:10)*(.87+r()*.29)
+    const depth=deck?0:e.shell?2.18:e.burning?.56:e.grenade?.13:.35
     const cell=step/(radius>14?4:6),n=Math.ceil(radius/cell)+1
     const g=new T.PlaneGeometry(2*n*cell,2*n*cell,2*n,2*n).rotateX(-Math.PI/2)
     const {position:pos,uv}=g.attributes,lip=new Float32Array(pos.count)

@@ -1,8 +1,12 @@
+import {trenchX,lineFor,mouthRise,mouthWidth} from './trench-line.js'
+import {helmets} from './unit-meters.js'
 import crewParts from '../assets/crew.json' with {type:'json'}
 import {fieldPack} from './field-pack.js'
 import {metre,stature} from './scale.js'
 import {finish} from './infantry-finish.js'
 import * as T from 'three'
+import {releaseTime} from './grenades.js'
+import {flashBatch} from './weapon-flash.js'
 import usLeader from '../assets/figure0.bin'
 import deLeader from '../assets/figure1.bin'
 import usRifle from '../assets/figure2.bin'
@@ -93,6 +97,9 @@ function decode(bytes,cursor,rest){
 const pairFor=index=>geometry[index]??=decode(data[index],starts[index],rigs[index])
 // The four riflemen share one instanced draw, with a separate palette per
 // instance. Three's usual SkinnedMesh path handles the workshop and casualties.
+// Hands blend from the sleeve to the gun in the source meshes. For
+// infantry instances, route that second joint to its own grip transform.
+const strideBones=bones+2
 function rig(mat,palette){
   mat.customProgramCacheKey=()=>palette?'squad-'+palette.length:'single'
   mat.onBeforeCompile=shader=>{
@@ -102,8 +109,11 @@ function rig(mat,palette){
       vertex=`attribute vec4 skinIndex,skinWeight;
         uniform mat4 joints[${palette.length}];
         `+vertex.replace('void main() {',`void main() {
-          int base=gl_InstanceID*${bones};
-          mat4 skin=joints[base+int(skinIndex.x)]*skinWeight.x+joints[base+int(skinIndex.y)]*skinWeight.y;
+          int base=gl_InstanceID*${strideBones};
+          int b=int(skinIndex.y);
+          if(b==3 && skinIndex.x==8.) b=${bones};
+          if(b==3 && skinIndex.x==13.) b=${bones+1};
+          mat4 skin=joints[base+int(skinIndex.x)]*skinWeight.x+joints[base+b]*skinWeight.y;
         `).replace('#include <begin_vertex>','vec3 transformed=(skin*vec4(position,1.)).xyz;')
           .replace('#include <beginnormal_vertex>','vec3 objectNormal=mat3(skin)*normal;')
     }
@@ -131,7 +141,7 @@ function skinned(index,geometry,pose){
   materials(m)
   m.name=['Jefe de escuadra · EE. UU.','Jefe de escuadra · Alemania','Fusilero · EE. UU.','Fusilero · Alemania'][index]
   m.userData.pose=pose
-  m.userData.dispose=()=>{m.material.dispose();m.customDepthMaterial.dispose();m.skeleton.dispose()}
+  m.userData.dispose=()=>{m.userData.flashes?.dispose();m.material.dispose();m.customDepthMaterial.dispose();m.skeleton.dispose()}
   return m
 }
 export function figure(index,preview=false){
@@ -214,12 +224,19 @@ export function demonstrate(m,mode,time){
     stride:(cycles+(run?style.start:0))%1,cycleDistance,aiming,prone,corner:corner?1:0,
     downAt:dive?time-cycle:-Infinity,riseAt:dive&&cycle>=2.8?time-cycle+2.8:-Infinity,
     fired:aiming?time-(cycle+.35)%1:-Infinity,reacting:motion==='flinch',flinchSide:1},true,undefined,0,travel)
+  if(aiming||m.userData.flashes){
+    const flashes=m.userData.flashes??=flashBatch(m,1)
+    const age=(cycle+.35)%1
+    const {muzzle,bore}=m.userData.pose
+    if(aiming&&age<.055)flashes.emit(muzzle,bore,.66,age/.055,Math.floor(time+.35)%83,1)
+    flashes.flush()
+  }
   return run?travel*m.scale.z:null
 }
 function batch(root,index,count){
   const pair=pairFor(index)
   const mesh=new T.InstancedMesh(pair[1],suit(index),count)
-  const palette=Array.from({length:count*bones},()=>new T.Matrix4())
+  const palette=Array.from({length:count*strideBones},()=>new T.Matrix4())
   materials(mesh,palette)
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   root.add(mesh)
@@ -278,12 +295,26 @@ function bootShadows(root,count){
     }
   }
 }
+// Follow the bank and duckboards under the individual, even while
+// the squad marker is still approaching or has already arrived.
+function bankHeight(b,x,z){
+  const line=lineFor(b)
+  const side=(x-trenchX(b,z))*b.face,localZ=z-(line?.z??b.z)
+  const d=Math.abs(side)-(line?mouthWidth(line,Math.sign(side)*b.face,localZ):0)
+  const edge=line?mouthRise(line,localZ):1-T.MathUtils.smoothstep(Math.abs(localZ),14,15.5)
+  const mound=side>0?2.4:1.48
+  const inside=T.MathUtils.smoothstep(d,1.55,4.5)
+  const tread=T.MathUtils.smoothstep((line?.end??15)-Math.abs(localZ),-.8,3)*.48
+  return T.MathUtils.lerp(tread,mound*edge,inside)*(1-T.MathUtils.smoothstep(d,5.6,side>0?12:11.2))
+}
 export function squad(root,u){
   const leader=batch(root,u.team,1),troop=batch(root,u.team+2,u.men.length-1)
   const shade=bootShadows(root,u.men.length)
   const tmp=new T.Object3D()
   const men=u.men.map(p=>{
     const pose=animator(u.team+(p.slot?2:0))
+    pose.helmet=new T.Vector3()
+    helmets.set(p,pose.helmet)
     if(p.slot===1||p.slot===2){
       pose.pack=fieldPack(p.slot,u.team)
       root.add(pose.pack)
@@ -304,18 +335,44 @@ export function squad(root,u){
       mesh.material.userData.variation.setComponent(row,Math.sin(p.drift))
       const x=T.MathUtils.lerp(p.fromX??p.x,p.x,alpha),z=T.MathUtils.lerp(p.fromZ??p.z,p.z,alpha)
       const stride=(1+p.stride-lag*(p.strideStep||0))%1
-      tmp.position.set(x-u.x,ground(x,z)-root.position.y+(u.bay&&!u.moving?.38:0),z-u.z)
+      const bay=p.nearBay
+      tmp.position.set(x-u.x,ground(x,z)-root.position.y+(u.garrison?1.18:bay?bankHeight(bay,x,z):0),z-u.z)
       tmp.scale.setScalar(soldierScale(p))
-      tmp.rotation.y=pose.update(displayTime,p,false,stride,x,z)
+      const yaw=pose.update(displayTime,p,false,stride,x,z)
+      tmp.rotation.set(0,yaw,0,'YXZ')
+      if(bay&&p.prone){
+        const dx=1.7*Math.sin(yaw),dz=1.7*Math.cos(yaw)
+        const slope=bankHeight(bay,x-dx,z-dz)-bankHeight(bay,x+dx,z+dz)
+        tmp.rotation.x=Math.atan2(slope,3.4)*T.MathUtils.smoothstep(displayTime-p.downAt,0,.48)
+      }
       tmp.updateMatrix()
+      const helmet=pose.helmet.copy(rigs[u.team+(p.slot?2:0)].neck)
+      helmet.y+=.34
+      helmet.applyMatrix4(pose.matrices[2]).applyMatrix4(tmp.matrix).add(root.position)
+      if(p.throwing&&displayTime-p.throwing.start<=releaseTime+1e-6){
+        const g=p.throwing
+        g.hand??=new T.Vector3()
+        g.hand.copy(pose.palm).applyMatrix4(tmp.matrix).add(root.position)
+        g.handAt=displayTime
+      }
       if(k>2)shade.place(rigs[u.team+(p.slot?2:0)],pose,tmp.matrix)
       mesh.setMatrixAt(row,tmp.matrix)
-      for(let i=0;i<bones;i++)palette[row*bones+i]=pose.matrices[i]
+      for(let i=0;i<bones;i++)palette[row*strideBones+i]=pose.matrices[i]
+      palette[row*strideBones+bones]=pose.hands[0]
+      palette[row*strideBones+bones+1]=pose.hands[1]
       if(pose.pack){
         pose.pack.follow(tmp.matrix,pose.matrices[1],pose.packSwing)
       }
-      if(time-p.fired<.15){
+      if(time-p.struckAt<.25){
+        const rest=rigs[u.team+(p.slot?2:0)]
+        p.chest??=new T.Vector3()
+        p.chest.copy(rest.spine).lerp(rest.neck,.45).applyMatrix4(pose.matrices[1]).applyMatrix4(tmp.matrix).add(root.position)
+        p.chestAt=time
+      }
+      if(time-p.fired<.25){
         p.muzzle??=new T.Vector3()
+        p.bore??=new T.Vector3()
+        p.bore.copy(pose.bore).transformDirection(tmp.matrix)
         p.muzzle.copy(pose.muzzle).applyMatrix4(tmp.matrix).add(root.position)
       }
     }

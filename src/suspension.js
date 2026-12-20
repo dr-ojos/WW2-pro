@@ -116,7 +116,7 @@ export function suspension(u,model){
     bank.speed-=.80*gun.power*Math.sin(angle)
     idle=0
     vent=[];elapsed=0
-    return {...gun.muzzle(pose,u.aim),vent}
+    return {...gun.muzzle(pose,u.aim),vent,mouth:gun.mouth}
   }
   rides.set(u,{advance,fire})
   let lastAlpha=-1

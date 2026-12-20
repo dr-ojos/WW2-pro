@@ -1,5 +1,6 @@
+import {mouthWidth,mouthRise} from './trench-line.js'
 import * as T from 'three'
-import {wear} from './patina.js'
+import {wear} from './weather-map.js'
 import {altitude,random} from './world.js'
 
 // Muted canvas, faded jute and old field sacks. A different part of the
@@ -33,12 +34,8 @@ burlap.onBeforeCompile=s=>{
   `)
 }
 
-// One indexed mesh per firing position, with the shape, tint and damage
-// baked into its vertices. No per-bag meshes or per-frame deformation.
-export function sandbags(b,originY,roof=false){
-  const r=random(Math.round(8713*b.x+2371*b.z))
+function sackBuilder(r,fray,line){
   const positions=[],colors=[],uv=[],pattern=[],indices=[]
-  const fray=random(Math.round(43*b.x+373*b.z))
   const point=new T.Vector3(),rotation=new T.Euler()
   function strip(start,columns,rows){
     for(let j=0;j<rows-1;j++)for(let i=0;i<columns-1;i++){
@@ -54,7 +51,8 @@ export function sandbags(b,originY,roof=false){
     rotation.set(tilt,yaw,roll,'YXZ')
     function vertex(px,py,pz,color,shade,s,t){
       point.set(px,py,pz).applyEuler(rotation)
-      positions.push(x+point.x,y+point.y,z+point.z)
+      const dz=z+point.z,dx=line?line.xAt(line.z+dz)-line.x:0
+      positions.push(x+point.x+dx,y+point.y,dz)
       colors.push(color.r*shade,color.g*shade,color.b*shade)
       uv.push(u+s*.56,v+t*.23)
       pattern.push(s,t)
@@ -114,21 +112,48 @@ export function sandbags(b,originY,roof=false){
     }
   }
 
+  function finish(){
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    geometry.setAttribute('pattern',new T.Float32BufferAttribute(pattern,2))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    return geometry
+  }
+  return {sack,finish}
+}
+
+// Street barricades use the same fabric as firing positions. Keep each
+// sack separate so a passing track can push it away from the pile.
+export function streetSack(seed,torn){
+  const {sack,finish}=sackBuilder(random(seed),random(seed+29))
+  sack(0,0,0,1,1,1,0,Math.PI/2,0,1,torn)
+  return {geometry:finish(),material:burlap}
+}
+
+// One indexed mesh per firing position, with the shape, tint and damage
+// baked into its vertices. No per-bag meshes or per-frame deformation.
+export function sandbags(b,originY,roof=false){
+  const r=random(Math.round(8713*b.x+2371*b.z))
+  const {sack,finish}=sackBuilder(r,random(Math.round(43*b.x+373*b.z)),roof?null:b)
   // Rest each bag on the two points below its shoulders. Follow the terrain
   // and the actual settled height of the previous course, including slumps.
   let below=[]
-  const breach=r()*22-11,phase=r()*6.28
-  const end=roof?10.8:14.85
+  const breach=(r()-.5)*(roof?22:2*b.end-8),phase=r()*6.28
   for(let level=0;level<(roof?2:4);level++){
+    const end=roof?10.8:b.end-.57-level*1.32
     const row=[]
     let cursor=.1-end+(level%2)*.72+r()*.38
     const support=z=>{
-      if(!level)return roof?0:altitude(b.x+b.face*4.3,b.z+z)-originY+1.99
+      if(!level)return roof?0:altitude(b.xAt(b.z+z)+b.face*(4.3+mouthWidth(b,b.face,z)),b.z+z)-originY+1.99*mouthRise(b,z)
       const base=below.find(bag=>Math.abs(bag.z-z)<=bag.span*.5+.01)
       return base?base.y-(z-base.z)*base.slope:null
     }
     while(cursor<end-.99){
-      const span=Math.min(end-cursor,1.37+r()*.69),z=cursor+span*.5
+      const remaining=end-cursor
+      const span=remaining<2.55?remaining:Math.min(remaining-1.19,1.37+r()*.69),z=cursor+span*.5
       cursor+=span
       if((level>=2&&Math.abs(z-breach)<1.25)||(level===3&&r()<.28))continue
       const lo=support(z-span*.31),hi=support(z+span*.31)
@@ -137,23 +162,17 @@ export function sandbags(b,originY,roof=false){
       const loose=level>=2&&r()<.22
       const height=(.46+r()*.21)*(torn ? .75 : 1)
       const width=1.19+r()*.41+(torn ? .13 : 0)
-      const yaw=(r()-.5)*(loose?1.5:.63)
-      const tilt=T.MathUtils.clamp((lo-hi)/(.62*span)+(r()-.5)*.16,-.32,.32)
-      const x=(roof?1:b.face)*((roof?0:4.26)+.12*level+.16*Math.sin(z*.63+phase)+(r()-.5)*(loose ? .91 : .44))
+      const flare=roof?0:mouthWidth(b,b.face,z)
+      const yaw=(r()-.5)*(loose?1.5:.63)+(roof?0:Math.sign(z)*b.face*.39*flare)
+      const tilt=T.MathUtils.clamp((lo-hi)/(.62*span)+(r()-.5)*.16,-.54,.54)
+      const x=(roof?1:b.face)*((roof?0:4.26+flare)+.12*level+.16*Math.sin(z*.63+phase)+(r()-.5)*(loose ? .91 : .44))
       const y=(lo+hi)*.5+height*.39
-      sack(x,y,z,width,height,span*1.19,tilt,yaw,(r()-.5)*(loose ? .57 : .28),.55+level*.115,torn)
+      sack(x,y,z,width,height,span*1.24,tilt,yaw,(r()-.5)*(loose ? .57 : .28),.55+level*.115,torn)
       row.push({z,span,y:y+height*.34,slope:tilt})
     }
     below=row
   }
-  const geometry=new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-  geometry.setAttribute('pattern',new T.Float32BufferAttribute(pattern,2))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  const mesh=new T.Mesh(geometry,burlap)
+  const mesh=new T.Mesh(finish(),burlap)
   mesh.castShadow=mesh.receiveShadow=true
   return mesh
 }

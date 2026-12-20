@@ -81,16 +81,21 @@ try{
     window.sounds=[]
     AudioNode.prototype.connect=function(target,...args){
       if(target===this.context.destination){
-        if(!window.meter)window.meter=this.context.createAnalyser()
-        connect.call(this,window.meter)
+        if(!window.meter){
+          window.meter=this.context.createAnalyser()
+          window.mix=this.context.createAnalyser()
+        }
+        connect.call(this,window.mix)
+        if(this instanceof StereoPannerNode)connect.call(this,window.meter)
       }
       return connect.call(this,target,...args)
     }
     AudioBufferSourceNode.prototype.start=function(...args){
-      window.sounds.push(this.buffer.duration)
+      // Count only the start and running recordings, excluding the new ambience.
+      if([4.02,5.32].some(d=>Math.abs(this.buffer.duration-d)<.02))window.sounds.push(this.buffer.duration)
       return start.apply(this,args)
     }
-    window.peak=()=>{
+    window.peak=(meter=window.meter)=>{
       const samples=new Float32Array(meter.fftSize)
       meter.getFloatTimeDomainData(samples)
       return Math.max(...samples.map(Math.abs))
@@ -117,14 +122,14 @@ try{
   assert.equal(await page.evaluate(()=>sounds.length),2)
   await page.keyboard.press('m')
   await advance(0);await page.waitForTimeout(350)
-  assert.equal(await page.evaluate(()=>window.peak()),0)
+  assert.equal(await page.evaluate(()=>window.peak(mix)),0)
   await page.keyboard.press('m')
   await advance(60);await page.waitForTimeout(280)
   assert(await page.evaluate(()=>window.peak())>.003)
   assert.equal(await page.evaluate(()=>sounds.length),3)
   await page.keyboard.press('Space')
   await advance(60);await page.waitForTimeout(300)
-  assert.equal(await page.evaluate(()=>window.peak()),0)
+  assert.equal(await page.evaluate(()=>window.peak(mix)),0)
   await page.keyboard.press('Space')
   await advance(60);await page.waitForTimeout(250)
   assert(await page.evaluate(()=>window.peak())>.003)
@@ -134,6 +139,7 @@ try{
   await shot('parada')
   await page.waitForTimeout(630)
   assert.equal(await page.evaluate(()=>window.peak()),0)
+  assert(await page.evaluate(()=>window.peak(mix))>0,'El viento sigue al detener el carro')
   assert.deepEqual(errors,[])
   console.log('Audio de arranque, marcha, silencio, pausa y parada correctos. Pico',peak)
 }finally{await browser.close()}

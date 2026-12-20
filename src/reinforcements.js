@@ -1,5 +1,7 @@
+import {fieldGun} from './tank-gun.js'
 import {deepenShade} from './shade.js'
 import * as T from 'three'
+import {surfaces} from './shot-contact.js'
 import {vehicle} from './armor.js'
 import {groundTracks,postContact} from './ground-contact.js'
 import {guns} from './operations.js'
@@ -75,16 +77,7 @@ function post(site,id){
     const piece=vehicle(kind,id)
     root.add(piece)
     root.userData.contact=groundTracks(root)
-    // Find the centre of the muzzle from the front rim in model metres.
-    const hull=piece.children[0],front=new T.Box3().setFromObject(hull,true).max.z
-    let lo=Infinity,hi=-Infinity
-    for(const mesh of hull.children){
-      const pos=mesh.geometry.attributes.position
-      for(let i=0;i<pos.count;i++)if(pos.getZ(i)>front-.035){
-        lo=Math.min(lo,pos.getY(i));hi=Math.max(hi,pos.getY(i))
-      }
-    }
-    root.userData.tip=new T.Vector3(0,(lo+hi)/2,front)
+    root.userData.gun=fieldGun(piece,kind)
   }
   else if(kind==='wire'){
     for(let i=-3;i<=3;i++)part(iron,0,1.8,i*4,.46,4.6,.4,0,0,i*.08)
@@ -164,26 +157,36 @@ function aircraft(kind){
 }
 export function installations(scene,game){
   const placed=new Map(),airborne=new Map()
-  return k=>{
+  function placement(b){
+    if(!placed.has(b)){
+      const m=post(b,placed.size);scene.add(m);placed.set(b,m);surfaces.set(b,m)
+      m.userData.footprint=postContact(scene,b)
+      m.position.set(b.x,surface(b.x,b.z),b.z)
+    }
+    const m=placed.get(b)
+    m.position.y=surface(b.x,b.z)-b.left/b.total*5
+    if(guns[b.kind]){
+      m.children[0].rotation.y=Math.PI/2-b.aim
+      m.userData.contact()
+    }
+    return m
+  }
+  game.firePost=b=>placement(b).userData.gun.fire()
+  return (k,alpha=1)=>{
     for(const b of game.posts){
-      if(!placed.has(b)){
-        const m=post(b,placed.size);scene.add(m);placed.set(b,m)
-        m.userData.footprint=postContact(scene,b)
-        m.position.set(b.x,surface(b.x,b.z),b.z)
-      }
-      const m=placed.get(b)
+      const m=placement(b)
       m.visible=b.hp>0
-      m.position.y=surface(b.x,b.z)-b.left/b.total*5
       if(guns[b.kind]){
         const piece=m.children[0]
-        piece.rotation.y=Math.PI/2-b.aim
-        m.userData.contact()
+        m.userData.gun.recoil(game.time-(b.firedAt??-Infinity)+alpha/30)
         piece.userData.crew(game.time,b,k)
         m.children[1].visible=!b.left
-        b.muzzle??=new T.Vector3()
-        piece.localToWorld(b.muzzle.copy(m.userData.tip))
       }
-      if(b.kind==='bunker')m.rotation.y=-b.aim
+      if(b.kind==='bunker'){
+        m.rotation.y=-b.aim
+        b.muzzle??=new T.Vector3()
+        m.localToWorld(b.muzzle.set(18,4.7,0))
+      }
       m.userData.footprint?.(m.rotation.y)
     }
     for(const f of game.flights){

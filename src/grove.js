@@ -250,7 +250,7 @@ export function plant(t,bays,shadows,craters){
   t.depth=t.width*(.61+r()*.65)
   t.h*=t.shrub?.66+r()*.57:1.02+r()*.36
   t.variant=r()<.5?0:1
-  t.burn=blast>.46+r()*.28||exposed&&damage<.047
+  t.burn=!!t.burn||blast>.46+r()*.28||exposed&&damage<.047
   if(t.shrub){
     if(t.burn||damage<stress*.49)t.dead='brush'
     if(t.burn)t.h*=.45+r()*.53
@@ -342,18 +342,22 @@ export function woods(scene,trees){
     groups.push({set,lod})
   }
   let cached=null,lastFall=-10
+  function fell(t,when,direction,crushed=true){
+    if(t.down!==undefined||t.dead==='log')return
+    lastFall=when;cached=null
+    t.down=when;t.direction=direction;t.crushed=crushed
+    const length=t.h*(t.dead==='snag'?.31+.204*t.variant:.87)
+    const rise=altitude(t.x+length*Math.sin(direction),t.z+length*Math.cos(direction))-t.y
+    t.angle=Math.atan2(length,rise)-.035
+  }
   return {
+    fell,
     crowns,
     tint:color=>foliage.forEach(m=>m.color.set(color)),
     impact(e){
       for(const t of trees)if(t.down===undefined&&dist(t,e)<e.force*.31){
         if(dist(t,e)<e.force*.21)t.burn=true
-        lastFall=e.when;cached=null
-        if(t.dead==='log')continue
-        t.down=e.when;t.direction=Math.atan2(t.x-e.x,t.z-e.z)
-        const length=t.h*(t.dead==='snag'?.31+.204*t.variant:.87)
-        const rise=altitude(t.x+length*Math.sin(t.direction),t.z+length*Math.cos(t.direction))-t.y
-        t.angle=Math.atan2(length,rise)-.035
+        fell(t,e.when,Math.atan2(t.x-e.x,t.z-e.z),false)
       }
     },
     update(time,center,w,d,k){
@@ -368,12 +372,12 @@ export function woods(scene,trees){
         const [trunk,leaves]=active
         for(const t of set){
           if(Math.abs(t.x-center.x)>w*.5+80||Math.abs(t.z-center.z)>d*.5+90)continue
-          const p=t.down===undefined?0:clamp((time-t.down)/1.27,0,1)
+          const p=t.down===undefined?0:clamp((time-t.down)/(t.crushed?.48:1.27),0,1)
           dummy.position.set(t.x,t.y-(t.dead==='log'?0:t.shrub?.09:.27)+p*t.size*.029,t.z)
           dummy.rotation.set(t.lean*(1-p),t.spin,0,'YXZ')
           if(p){
             axis.set(Math.cos(t.direction),0,-Math.sin(t.direction))
-            dummy.quaternion.premultiply(fall.setFromAxisAngle(axis,p*p*t.angle))
+            dummy.quaternion.premultiply(fall.setFromAxisAngle(axis,(t.crushed?1-(1-p)**3:p*p)*t.angle))
           }
           dummy.scale.set(t.width,t.h,t.depth)
           dummy.updateMatrix()

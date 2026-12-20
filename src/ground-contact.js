@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {metre} from './scale.js'
 import {hullRotation} from './exhaust.js'
-import {onBridge,altitude,deckHeight,lane} from './world.js'
+import {altitude} from './world.js'
 
 const footprints={bunker:[12.5,9],hospital:[11,7.5],barracks:[11,7.5],depot:[11,9],workshop:[16,10]}
 const contact=new T.ShaderMaterial({
@@ -61,12 +61,12 @@ export function groundTracks(root,sprung=false){
     const {x,y,z}=root.position,angle=full.rotation.y
     if(lastX===x&&lastZ===z&&lastAngle===angle&&lastY===y)return
     lastX=x;lastZ=z;lastAngle=angle;lastY=y
-    const c=Math.cos(angle),s=Math.sin(angle),bridge=onBridge(x,z)?lane(z):null
+    const c=Math.cos(angle),s=Math.sin(angle)
     if(!sprung)hullRotation(full.rotation,x,z,angle)
     const ox=6*Math.round(x/6)-x,oz=6*Math.round(z/6)-z
     for(let i=0;i<position.count;i++){
       const dx=ox+6*(i%7-3),dz=oz+6*(Math.floor(i/7)-3)
-      const ground=bridge?deckHeight(bridge,x+dx,z+dz):altitude(x+dx,z+dz)
+      const ground=altitude(x+dx,z+dz)
       position.setXYZ(i,dx,ground+.014-y,dz)
       const right=(dx*c-dz*s)/metre,forward=(dx*s+dz*c)/metre
       uv.setXY(i,(right-min.x)/(max.x-min.x),(max.z-forward)/(max.z-min.z))

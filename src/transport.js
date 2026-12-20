@@ -94,7 +94,7 @@ export function transport(game,spawn,report){
       report('Desembarcando · '+v.passengers+' soldados')
       return true
     }
-    const eligible=u=>u?.men&&u.hp&&!u.team&&!u.carrier&&!u.boarding&&living(u).length<=v.seats&&
+    const eligible=u=>u?.men&&!u.garrison&&!u.entering&&u.hp&&!u.team&&!u.carrier&&!u.boarding&&living(u).length<=v.seats&&
       dist(v,u)<=55&&sight(u,v)&&!game.wounded.some(w=>!w.done&&w.owner===u)
     const squad=chosen||[v.lastSquad,...game.units.filter(eligible).sort((a,b)=>dist(a,v)-dist(b,v))].find(eligible)
     if(!eligible(squad)||!game.units.includes(squad))return fail('Acerca una escuadra de hasta '+v.seats+' soldados sin heridos pendientes')

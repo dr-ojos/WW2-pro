@@ -1,6 +1,8 @@
+import {wallDistance} from './stalingrad-map.js'
 import {desert,winter} from './theaters.js'
 import {deepenShade} from './shade.js'
 import {sway} from './wind.js'
+import {shore} from './stalingrad-map.js'
 import * as T from 'three'
 import {bocage,cover,W,H,bend,random,sites,river,altitude,road,houses} from './world.js'
 
@@ -57,8 +59,8 @@ export function verges(scene,bays,plants){
     m.count=0;m.castShadow=m.receiveShadow=true
     for(let j=0;j<(desert?10:72);j++){
       const x=i+r()*180,z=site.z+bend(x,site)+(r()<.5?-1:1)*(j<40?12+r()*8:21+r()*96)
-      if(Math.abs(x-river(z))<54)continue
-      if(j>=40&&(road(x,z)||houses.some(b=>Math.abs(b.x-x)<b.w/2&&Math.abs(b.z-z)<b.h/2)))continue
+      if(x>=shore(z)-10)continue
+      if(road(x,z)||houses.some(b=>wallDistance(b,x,z)<2))continue
       const tint=palette[Math.floor(r()*palette.length)]
       const height=damage()<.42 ? .18+damage()*.38 : .65+damage()*.47
       for(let k=0;k<6;k++){
@@ -83,7 +85,7 @@ export function verges(scene,bays,plants){
     for(let j=0;j<count;j++){
       const d=log?t.h*edge()*.92:0,a=edge()*6.28,radius=1+edge()*Math.min(t.size*.39,9)
       const x=t.x+Math.sin(t.spin)*d+Math.sin(a)*radius,z=t.z+Math.cos(t.spin)*d+Math.cos(a)*radius
-      if(road(x,z)||Math.abs(x-river(z))<52)continue
+      if(road(x,z)||x>=shore(z)-10)continue
       const branch=!t.shrub&&(t.dead||t.torn)&&j%3===0
       const id=Math.floor(x/180)+64*Math.floor(z/180)+(branch?2048:0)
       if(!patches.has(id))patches.set(id,[])

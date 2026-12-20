@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
-import {Scene,PlaneGeometry,Group} from 'three'
-import {W,H,river,sites} from './src/world.js'
+import {Scene,PlaneGeometry,Group,Mesh,BoxGeometry} from 'three'
+import {W,H,river} from './src/world.js'
 
-// The bank profile shares a module with the shoreline's browser-only textures.
+// Browser-only shoreline textures and VFX sheets.
 const images=registerHooks({load(url,ctx,next){
-  if(url.endsWith('.jpg'))return {shortCircuit:true,format:'module',source:'export default ""'}
+  if(url.endsWith('.jpg')||url.endsWith('.png'))return {shortCircuit:true,format:'module',source:'export default ""'}
   return next(url,ctx)
 }})
 const {destruction}=await import('./src/destruction.js')
@@ -31,6 +31,17 @@ assert.equal(marks().length,1)
 assert(p.getZ(k)<-2)
 assert(scene.getObjectByName('Fuego').geometry.instanceCount>0)
 const flames=scene.getObjectByName('Llamas y brasas').geometry
+function framesFor(shape){
+  const {heat}=flames.attributes
+  const frames=[]
+  for(let i=0;i<flames.instanceCount;i++){
+    if(heat.getW(i)===shape)frames.push(heat.getY(i))
+  }
+  return frames
+}
+const [first]=framesFor(1)
+frame(.24,[hit])
+assert(first>0&&framesFor(1)[0]>first&&framesFor(1)[0]<24)
 function fireState(){
   let sparks=0,flamesAboveRoof=0,tongues=0
   const {base,heat}=flames.attributes
@@ -69,15 +80,15 @@ assert.equal(scene.getObjectByName('Fuego').geometry.instanceCount,0)
 assert(batches().some(m=>m.count>20))
 frame(10,[shell(center.x,0)])
 assert(Math.abs(p.getZ(k)+2.7)<.001)
-frame(13,[shell(river(134),134),shell(sites[1].bridge,0)])
+frame(13,[shell(river(134),134)])
 assert.equal(splashes,1)
 assert.equal(marks().length,2)
-assert(scene.getObjectByName('Hollín en el puente'))
+assert(!scene.getObjectByName('Hollín en el puente'))
 // Evict just the first overlapping crater, then the second. Each must
 // return exactly its own contribution to the original height.
-const barrage=Array.from({length:138},(_,i)=>shell(-1600+54*(i%12),-960+58*Math.floor(i/12)))
+const barrage=Array.from({length:139},(_,i)=>shell(-1600+54*(i%12),-960+58*Math.floor(i/12)))
 frame(20,barrage)
-assert.equal(marks().length,139)
+assert.equal(marks().length,140)
 assert(Math.abs(p.getZ(k)+2.18)<.001)
 frame(21,[shell(-1600,-60)])
 assert.equal(p.getZ(k),0)
@@ -88,18 +99,31 @@ for(const m of batches()){
 }
 assert(p.array.every(Number.isFinite))
 frame(31,[{...shell(center.x,0),type:'wreck',yaw:1.5}])
+frame(31.16)
+assert.equal(framesFor(2).length,1)
+assert.equal(framesFor(3).length,1)
 frame(35)
 assert(fireState().sparks>0&&fireState().tongues>0)
+const burning=framesFor(0)
+assert(burning.length>0&&burning.every(f=>f>=0&&f<64))
+frame(35.1)
+assert.notDeepEqual(framesFor(0),burning)
+assert.equal(framesFor(2).length+framesFor(3).length,0)
 frame(52)
 assert.equal(flames.instanceCount,0)
 const house={...center,root:new Group(),stage:1,eave:14}
 house.root.position.x=center.x
 house.root.rotation.y=1.2
+const slab=new Mesh(new BoxGeometry(35,1,32))
+slab.position.y=11.5
+house.root.add(slab)
 village.impact=()=>house
 frame(53,[shell(center.x,0)])
 frame(55)
 assert(fireState().flamesAboveRoof>0)
+assert(Math.abs(flames.attributes.base.getY(0)-11.68)<.01)
 house.stage=2
+slab.position.y=1
 frame(56,[shell(center.x,0)])
 frame(58)
 assert(fireState().tongues>0&&fireState().flamesAboveRoof===0)
@@ -109,4 +133,4 @@ const water={x:river(134),z:134}
 frame(74,[shell(water.x,134)],water)
 frame(74.2,[],water)
 assert.equal(flames.instanceCount,0)
-console.log('Impactos, humo, llamas, brasas y extinción verificados en tierra, vehículos, casas, río y puente.')
+console.log('Impactos, humo, llamas, brasas y extinción verificados en tierra, vehículos, casas, Volga.')

@@ -6,7 +6,10 @@ import { dirname, join } from 'node:path'
 const files = [
   'index.html', 'frente.js', 'style.css', 'README.md', 'MOTION.md', 'LICENSE-three.txt',
   'vendor/muster/LICENSE', 'vendor/ez-tree/LICENSE', 'vendor/ez-tree/TEXTURES.md',
-  'docs/despliegue.jpg', 'docs/aldea.jpg', 'docs/escala.jpg', 'docs/personal.jpg', 'docs/posicion.jpg', 'docs/parque-movil.jpg', 'docs/tripulacion.jpg', 'docs/transporte.jpg', 'docs/proporcion.jpg'
+  'docs/derrumbe.jpg', 'docs/cableado.jpg', 'docs/vereda.jpg', 'docs/antes.jpg', 'docs/despues.jpg',
+  'docs/galeria.jpg', 'docs/torre.jpg', 'docs/camion.jpg', 'docs/blindado.jpg',
+  'docs/plano.html', 'docs/avenida.jpg', 'docs/ruinas.jpg', 'docs/stalingrad-sud.jpg', 'docs/patio.jpg', 'docs/paso.jpg', 'docs/barrios.jpg', 'docs/interior.jpg',
+  'docs/stalingrado.jpg', 'docs/plaza.jpg', 'docs/enero.jpg', 'docs/estacion.jpg', 'docs/parque-movil.jpg', 'docs/tripulacion.jpg', 'docs/transporte.jpg', 'docs/proporcion.jpg'
 ]
 const name = 'Frente-del-Rio.zip'
 const dir = mkdtempSync('.portable-')

@@ -1,10 +1,11 @@
-import {dist,random} from './world.js'
+import {treating} from './rescue.js'
+import {dist,random,sight} from './world.js'
 import {metre,stature} from './scale.js'
 
 // Movement is measured in travelled distance. The simulation compresses travel
 // time, so place an upper bound on cadence when a straggler catches up.
 export const gait={
-  walk:[1.45,1.35],sneak:[1.04,1.35],run:[2.44,2.02],low:[2.38,2.08],crawl:[1.04,1.06],limp:[1.17,1.36]
+  drag:[1.06,1.6],walk:[1.45,1.35],sneak:[1.04,1.35],run:[2.44,2.02],low:[2.38,2.08],crawl:[1.04,1.06],limp:[1.17,1.36]
 }
 // Separate from combat RNG. Spread the five cadences across each squad,
 // changing the order and starting foot between squads.
@@ -13,6 +14,7 @@ export function strideProfile(id){
   const rng=random(Math.imul(id+1,0x9e3779b1))
   const rank=(slot*(1+squad%4)+squad)%5-2
   return {
+    stance:rank+2,
     start:(squad*.618034+slot*.381966+.08*rng())%1,
     tempo:1+.036*rank+.022*(rng()-.5),pulse:1.3+rng(),
     lift:.9+.2*rng(),width:.024*(rng()-.5),lean:.077*(rng()-.5),
@@ -38,7 +40,23 @@ export function advanceStride(p,delta,dt){
   }else p.strideStep=Math.min(delta/(metre*length),dt*limit*(1+.052*Math.sin(p.drift)))
   p.stride=(p.stride+p.strideStep)%1
 }
-export function startle(game,pos,radius){
+export function incoming(p,from,now,duration){
+  if(!(p.underFire>now)){
+    p.think=0
+    p.duckUntil=now+.36+.16*p.travel.reaction
+    p.firePlan=null
+  }
+  p.underFire=Math.max(p.underFire||0,now+duration)
+  p.lastThreat=from
+}
+
+export function nearMiss(target,from,now){
+  for(const p of target.unit.men){
+    if(p.hp&&dist(p,target)<10)incoming(p,from,now,2)
+  }
+}
+
+export function startle(game,pos,radius,source=pos){
   for(const u of game.units){
     if(!u.men||!u.hp||u.carrier||dist(pos,u)>radius+65)continue
     for(const p of u.men){
@@ -46,45 +64,54 @@ export function startle(game,pos,radius){
       if(!p.hp||d>=radius)continue
       p.shock=game.time+.34+.49*(1-d/radius)+.08*Math.cos(p.drift)
       p.flinchSide=Math.sin(Math.atan2(pos.z-p.z,pos.x-p.x)-p.aim)>0?1:-1
-      p.underFire=game.time+3
-      p.lastThreat=pos
+      incoming(p,source,game.time,3)
       p.stress=Math.min(1,p.stress+(1-d/radius)*.38)
     }
   }
 }
 // The formation can advance less than the arrival tolerance in one tick
 // (woods, suppression, slow orders). Do not alternate idle and sprint.
-export const arrival=p=>p.unit.moving?.01:.55
+export const arrival=p=>p.aid?.destination?0:p.unit.moving?.01:.55
 export function posture(p,game,target,goal){
   const u=p.unit,now=game.time,fire=p.underFire>now
   const alert=!!target||fire||u.seeking||p.alertUntil>now
   const stagger=p.shock>now,assault=!!u.focus?.hp
-  const canDrop=!p.hidden&&!p.aid&&!u.dig
-  const threshold=.49+.34*p.courage+.09*p.morale+Math.min(.08,p.xp*.002)
-  if(canDrop&&(p.stress>threshold||stagger&&p.stress>.48))p.stayDown=now+.65+.55*(1-p.courage)
-  const down=!!(canDrop&&p.stayDown>now||p.prone&&now-p.downAt<.48)
   const moving=dist(p,goal)>arrival(p)
   const hiding=p.hidden&&!moving&&!p.aid&&!u.dig
-  const peek=hiding&&target&&p.ammo&&p.morale>=.24&&!stagger&&(p.cd<.33||now-p.fired<.24)
+  const canDrop=!hiding&&(!p.aid||moving)&&!u.dig&&!u.garrison
+  const threshold=.49+.34*p.courage+.09*p.morale+Math.min(.08,p.xp*.002)
+  if(canDrop&&(fire||p.stress>threshold||stagger&&p.stress>.48))p.stayDown=now+.65+.55*(1-p.courage)
+  // Finish the crawl into shelter even when the last burst has stopped.
+  const seeking=moving&&(u.seeking||p.firePlan?.shelter||u.flank?.posts.get(p)?.safety<1||u.bay&&!u.moving)
+  const down=!!(canDrop&&(p.stayDown>now||p.prone&&seeking)||p.prone&&now-p.downAt<.48)
+  if(!down&&p.prone){
+    p.riseAt=now
+    if(hiding)p.duckUntil=now+.65
+  }
+  const peek=hiding&&!down&&target&&p.ammo&&p.morale>=.24&&!stagger&&!(p.duckUntil>now)&&
+    (p.cd<.21||now-p.fired<.15)
   p.peek=!!peek
-  p.duck=!!(down||stagger||p.aid||u.dig||fire||p.stress>.4||hiding||u.seeking)
+  p.duck=!!(down||stagger||p.aid||u.dig||fire||p.stress>.4||hiding||u.seeking||p.travel?.holding||target&&(p.covering||!moving&&p.firePlan?.braced))
   if(down&&!p.prone){p.downAt=now;p.riseAt=-Infinity}
-  if(!down&&p.prone)p.riseAt=now
   p.prone=down
   p.reacting=stagger
+  // Brace on the elbows for a short burst, then continue crawling.
+  const brace=down&&moving&&!p.aid&&!p.hidden&&target&&p.morale>=.24&&!stagger&&p.ammo&&
+    now-p.downAt>1.2&&dist(p,goal)>3&&(p.cd<=0||now-p.fired<.16)&&sight(p,target)
   const ready=!!(target&&!stagger&&!p.aid&&!u.dig&&(!hiding||peek)&&p.ammo&&
-    (!moving||p.cd<.29||now-p.fired<.21)&&(!down||now-p.downAt>=.48)&&now-p.riseAt>=.56)
+    (!moving||brace||!down&&(p.cd<.29||now-p.fired<.21))&&(!down||now-p.downAt>=.48)&&now-p.riseAt>=.56)
   if(ready&&!p.aiming)p.readyAt=now+.1+.07*(1-p.courage)
   p.aiming=ready
-  if(p.aid&&dist(p,p.aid)<3.6)return 'aid'
+  if(treating(p)&&!stagger)return 'aid'
   if(u.dig&&!moving)return 'dig'
-  if(down)return now-p.downAt<.48?'drop':moving?'crawl':'prone'
+  if(down)return now-p.downAt<.48?'drop':moving&&!brace?'crawl':'prone'
+  if(hiding)return peek?'peek':'cover'
   if(stagger)return 'flinch'
   if(now-p.riseAt<.56)return 'rise'
-  if(!moving)return hiding?(peek?'peek':'cover'):p.duck?'kneel':target?'aim':'idle'
+  if(!moving)return p.duck?'kneel':target?'aim':'idle'
   if(p.hp<p.max*.4)return 'limp'
-  if(u.seeking||fire||p.stress>.4)return 'low'
-  if(u.moving&&p.travel?.alert)return 'low'
+  if(u.seeking||fire||p.stress>.4||p.aid&&target)return 'low'
+  if(u.flank?.posts.has(p)||u.moving&&p.travel?.alert)return 'low'
   if(assault||p.aid||dist(p,goal)>(p.motion==='run'?6:11))return 'run'
   if(alert)return 'sneak'
   return u.moving?'run':'walk'

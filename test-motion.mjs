@@ -16,7 +16,7 @@ const threat={x:p.x+65,z:p.z,hp:100},goal={x:p.x+5,z:p.z}
 const state=()=>posture(p,game,threat,goal)
 assert.equal(state(),'sneak')
 p.underFire=3
-assert.equal(state(),'low')
+assert.equal(state(),'drop')
 p.stress=1
 assert.equal(state(),'drop')
 assert(!p.aiming)
@@ -24,8 +24,10 @@ game.time=.58
 assert.equal(state(),'crawl')
 p.stress=0
 game.time=2
+assert.equal(state(),'crawl')
+game.time=3.5
 assert.equal(state(),'rise')
-game.time=3
+game.time=4.2
 p.hidden=true
 p.cd=.7
 assert.equal(posture(p,game,threat,p),'cover')
@@ -34,8 +36,10 @@ p.cd=.14
 assert.equal(posture(p,game,threat,p),'peek')
 assert(p.aiming)
 startle(game,p,20)
-assert.equal(state(),'flinch')
-const h=houses[0],q={x:h.x+h.w/2+9,z:h.z+h.h/2+9}
+assert.equal(posture(p,game,threat,p),'cover')
+assert(!p.aiming)
+assert.equal(state(),'drop')
+const h=houses[1],q={x:h.x+h.w/2+9,z:h.z+h.h/2+9}
 const source={x:q.x-20,z:q.z+20}
 q.corner=cornerSide(q,source)
 assert(q.corner)
@@ -92,6 +96,35 @@ for(let i=0;i<4;i++){
   }
 }
 assert.equal(cursor,skin.length)
+// Independently posed hands follow the straps during the pull, then
+// return to the weapon. Check actual transforms on all four rigs.
+for(let i=0;i<4;i++){
+  const pose=animator(i),man={motion:'drag',moving:true,aim:Math.PI,heading:0,
+    stride:0,drift:1,style:strideProfile(i),downAt:-Infinity,riseAt:-Infinity,fired:-Infinity}
+  for(let j=0;j<150;j++){
+    if(j===60)Object.assign(man,{motion:'aid',moving:false,aid:true})
+    if(j===100)Object.assign(man,{motion:'idle',aid:null})
+    man.stride=j/24%1
+    const yaw=pose.update(j/30,man,true)
+    if(j<60)assert(Math.abs(yaw+Math.PI/2)<.001)
+    for(const [side,key] of ['l','r'].entries()){
+      const wrist=new Vector3(...bind[i][key][5])
+      const hand=wrist.clone().applyMatrix4(pose.hands[side])
+      assert(hand.distanceTo(wrist.clone().applyMatrix4(pose.matrices[8+side*5]))<.001)
+      if(j<60)assert(hand.y<.56&&hand.z>.45)
+      if(j===149)assert(hand.distanceTo(wrist.applyMatrix4(pose.matrices[3]))<.001)
+    }
+  }
+  const directions=new Set(),heights=[]
+  for(const p of u.men){
+    const idle=animator(i)
+    directions.add(idle.update(0,{...p,motion:'idle',aim:0},false))
+    heights.push(new Vector3(...bind[i].neck).applyMatrix4(idle.matrices[1]).y)
+  }
+  assert.equal(directions.size,5)
+  assert(Math.max(...heights)-Math.min(...heights)>.35)
+}
+console.log('Posturas en reposo, marcha atrás, agarres y recuperación del fusil verificados')
 // A shift of weight must leave both feet planted. The pouch pivots at
 // the straps in chest space, including when the runner starts to lean.
 for(const team of [0,1]){
@@ -263,6 +296,25 @@ sim.bases.forEach((b,i)=>sim.order(sim.units.filter(u=>!u.team&&u.group===i),b))
 for(let j=0;j<5200&&!sim.result;j++){
   sim.step(1/30)
   for(const u of sim.units)for(const p of u.men||[])if(p.hp)seen.add(p.motion)
+}
+// On the wide avenues a tank can clear the defenders before the riflemen
+// reach a corner. Exercise the south side of the square on foot as well.
+const flank=battle()
+for(const v of flank.units)if(v.group!==1||v.tank)v.hp=0
+flank.order(flank.units.filter(v=>!v.team&&v.hp),{x:170,z:80})
+for(let j=0;j<2600&&!flank.result;j++){
+  flank.step(1/30)
+  for(const u of flank.units)if(u.hp)for(const p of u.men||[])if(p.hp)seen.add(p.motion)
+}
+// A stationary target on the avenue forces the riflemen to raise their
+// heads over the window sill, even if the main assault never takes cover.
+const guard=battle(),defenders=guard.units[11],target=guard.units[13]
+for(const u of guard.units)if(u!==defenders)u.observe=true
+guard.occupy([defenders],guard.blocks[7])
+for(let i=0;i<450;i++){
+  if(i===300)Object.assign(target,{x:-368,z:12})
+  guard.step(1/30)
+  for(const p of defenders.men)if(p.hp&&p.post)seen.add(p.motion)
 }
 for(const id of ['drop','crawl','rise','run','low','sneak','peek','cover','aid','limp'])assert(seen.has(id),id)
 console.log('Cuatro modelos, dos niveles de detalle, agarres, suelo y combate',...seen)

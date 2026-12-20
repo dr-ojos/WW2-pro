@@ -18,7 +18,7 @@ function encounter(kind){
   const ammo=()=>u.men?u.men.reduce((s,p)=>s+p.ammo,0):u.seats?rounds(u):u.ammo
   return {g,u,enemy,step,ammo}
 }
-for(const kind of ['sherman','infantry','jeep','truck','zis5']){
+for(const kind of ['t34','infantry','jeep','truck','zis5']){
   const {g,u,enemy,step,ammo}=encounter(kind)
   const full=ammo()
   assert.equal(u.observe,false)
@@ -43,7 +43,7 @@ for(const kind of ['sherman','infantry','jeep','truck','zis5']){
   console.log(kind,'detección, silencio, reanudación y ataque')
 }
 {
-  const {g,u,enemy,step}=encounter('sherman')
+  const {g,u,enemy,step}=encounter('t34')
   g.setObserve([u],true)
   g.order([u],{x:-710,z:5},null,true)
   step(5)

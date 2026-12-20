@@ -2,16 +2,16 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Frente del Río · Operación Vado</title>
+<title>Frente del Río · Stalingrado</title>
 <link href="style.css" rel="stylesheet">
 </head>
 <body>
 <main id="game"><canvas id="scene"></canvas><canvas id="overlay"></canvas>
 <header class="panel">
 <div class="emblem"><svg viewBox="0 0 40 46"><path d="M2 3H38V25L20 43L2 25Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 7 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z" fill="currentColor"/></svg></div>
-<div><small>FRENTE DEL RÍO &nbsp; · &nbsp; 1944</small><h1>Operación Vado</h1></div>
+<div><small>INVIERNO &nbsp; · &nbsp; 1942</small><h1>Stalingrado</h1></div>
 <div class="divide"></div>
-<div class="mission"><small id="mission">CONTROLA LOS TRES PUENTES</small><div id="sectors"></div></div>
+<div class="mission"><small id="mission">CONTROLA LOS TRES SECTORES</small><div id="sectors"></div></div>
 </header>
 <div class="panel time"><span id="clock">00:00</span><button id="pause" title="Pausa táctica [Espacio]">Ⅱ</button><button id="speed" title="Velocidad de juego">1×</button><button id="sound" title="Activar o silenciar sonido [M]">♫</button><button id="studio" title="Taller de arte [T]">✎</button><button id="help" title="Instrucciones y reinicio [H]">?</button></div>
 <div id="alert"></div>
@@ -34,27 +34,31 @@
     <button id="center">Centrar <kbd>F</kbd></button>
     <button id="stop" title="Mantener la posición y conservar el modo de fuego">Alto <kbd>S</kbd></button>
     <button id="ride" hidden><span id="rideLabel"></span> <kbd>E</kbd></button>
-    <button id="dig" title="Ordenar a la infantería que cave una trinchera">Cavar <kbd>G</kbd></button>
-    <button id="arty" title="Bombardear una zona, también puede dañar a tus tropas"><span id="artyLabel">Artillería</span> <kbd>R</kbd></button>
+    <button id="dig" title="Cavar o prolongar una trinchera cercana · 8 s">Cavar <kbd>G</kbd></button>
+    <button id="grenade" hidden title="Granada de mano · Selecciona un punto a 22–72 m"><span id="grenadeLabel">Granada</span> <kbd>N</kbd></button><button id="arty" title="Bombardear una zona, también puede dañar a tus tropas"><span id="artyLabel">Artillería</span> <kbd>R</kbd></button>
   </div>
   <div id="tip"></div>
 </section>
-<div id="modal" hidden><article class="panel"><small>FRENTE DEL RÍO &nbsp; / &nbsp; OPERACIÓN VADO</small>
+<div id="modal" hidden><article class="panel"><small>FRENTE DEL RÍO &nbsp; / &nbsp; STALINGRADO</small>
 <h2 id="title">Órdenes de misión</h2><p id="brief"></p>
 <div id="guide">
-<p>Envía <strong>infantería</strong> al círculo de cada bandera. Despeja a los defensores con tanques. Conserva los tres puentes durante <strong>65 segundos</strong>. Espera contraataques desde el este.</p>
-<p>Los bosques protegen a la infantería. Las casas bloquean el paso y el fuego directo. El fuego directo requiere alcance, munición y línea de tiro. La artillería también daña a tus tropas.</p>
+<p>Envía <strong>infantería</strong> al círculo de cada bandera. Despeja a los defensores con tanques. Conserva la plaza del 9 de Enero, la estación y la plaza de los Combatientes Caídos durante <strong>65 segundos</strong>. Espera contraataques desde el este.</p>
+<p><strong>Edificios</strong> · Selecciona infantería y haz clic derecho en una vivienda o edificio público en pie. Una escuadra entrará y disparará desde las ventanas. Para salir, haz clic derecho en la calle. Un derrumbe obliga a evacuar.</p>
 <p><strong>Atacar (X)</strong> y clic izquierdo sobre un enemigo concentra el fuego. En terreno, la unidad avanza, se detiene para combatir y luego continúa. Atacar permite volver a disparar.</p>
 <p><strong>Fuego a discreción (V)</strong> es el modo inicial. <strong>Solo observar (O)</strong> permite detectar enemigos sin disparar, incluso bajo ataque. Mover y dar el alto conservan el modo. Las defensas fijas actúan por su cuenta.</p>
-<p>Con <strong>G</strong> la infantería cava durante 8 segundos en terreno llano, fuera de caminos y puentes. Usa el lado de los sacos para protegerte del fuego frontal. Los disparos reducen el ritmo de avance y de tiro. Las escuadras ociosas buscan refugio. Con <strong>S</strong> mantienen la posición.</p>
+<p>Con <strong>G</strong> la infantería cava durante 8 segundos en terreno llano, lejos de vías, calles y muros. Usa el lado de los sacos para protegerte del fuego frontal. Los disparos reducen el ritmo de avance y de tiro. Las escuadras ociosas buscan refugio. Con <strong>S</strong> mantienen la posición.</p>
 <p>Una cruz marca a un herido durante 38 segundos. Detén a la escuadra cerca de él. Un sanitario puede acudir desde 57 m y tarda 3 segundos en curarlo. Otros compañeros necesitan estar a menos de 32 m y tardan 6 segundos.</p>
-<p>Abre <strong>Mando</strong> con <strong>B</strong> para construir, pedir refuerzos y solicitar aviación. Construye a menos de 150 m de un ingeniero. Los depósitos reabastecen a las tropas y los camiones transportan combustible y munición. Pulsa <strong>I</strong> para ver al personal. El nombre del frente abre el selector de escenarios.</p>
+<p>Abre <strong>Mando</strong> con <strong>B</strong> para construir, pedir refuerzos y solicitar aviación. Construye a menos de 150 m de un ingeniero. Los depósitos reabastecen a las tropas y los camiones transportan combustible y munición. Pulsa <strong>I</strong> para ver al personal.</p>
+<p>Las siluetas verdes marcan a tus tropas ocultas. Al seleccionar, verás la salud en verde, la munición en amarillo y el combustible de los tanques en azul. Acerca la cámara para leer las cifras.</p>
 <dl>
 <dt>Clic o arrastrar · Mayús</dt><dd>Seleccionar · Añadir o quitar</dd>
-<dt>Clic derecho</dt><dd>Terreno para mover · Enemigo para atacar</dd>
+<dt>Clic derecho</dt><dd>Mover · Entrar · Atacar al enemigo</dd>
 <dt>1 / 2 / 3 · F · A</dt><dd>Pelotón · Centrar · Seleccionar todos</dd>
+<dt>Q / D · C</dt><dd>Girar la cámara · Recuperar el ángulo inicial</dd>
+<dt>Mayús + botón central</dt><dd>Arrastrar para girar</dd>
 <dt>Flechas · Botón central</dt><dd>Desplazar la cámara</dd>
 <dt>Minimapa · Rueda</dt><dd>Saltar al sector · Zoom</dd>
+<dt>N · Clic izquierdo</dt><dd>Granada de mano a 22–72 m. Ambos bandos también lanzan automáticamente. Aléjate del área de explosión.</dd>
 <dt>R · Clic izquierdo</dt><dd>Apuntar y disparar artillería</dd>
 <dt>E</dt><dd>Con el transporte detenido, bajar o subir soldados. Selecciona también la escuadra para elegir quién sube.</dd>
 <dt>T</dt><dd>Taller de arte y materiales</dd><dt>S · Esc · Espacio</dt><dd>Alto · Cancelar · Pausa táctica</dd>
