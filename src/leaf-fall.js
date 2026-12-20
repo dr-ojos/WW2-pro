@@ -28,24 +28,25 @@ export function fallingLeaves(scene,crowns){
   const mesh=new T.InstancedMesh(dryLeaf(),mat,capacity)
   mesh.name='Hojas secas'
   mesh.frustumCulled=false
+  mesh.castShadow=true
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.count=0
   scene.add(mesh)
   const palette=[0xce8334,0x986234,0xb9a049,0xa75623,0xe3ae51,0xb27126]
-  const pool=Array.from({length:capacity},(_,i)=>{
-    mesh.setColorAt(i,new T.Color(palette[i%palette.length]))
-    return {p:new T.Vector3()}
-  })
+  const pool=Array.from({length:capacity},(_,i)=>({
+    p:new T.Vector3(),color:new T.Color(palette[i%palette.length])
+  }))
   // Pack live leaves at the front. The colour stays with the particle when
   // another leaf settles and its slot is reused.
   const dummy=new T.Object3D(),matrix=new T.Matrix4(),point=new T.Vector3()
-  const tint=new T.Color(),oldTint=new T.Color()
   function release(tree,time,dx,dz,force){
     const {crown,slot}=tree
     crown.getMatrixAt(slot,matrix)
     const {index,attributes:{position}}=crown.geometry
     if(!index.count)return
-    const leaf=pool[mesh.count++]
+    const leaf=pool[mesh.count]
+    mesh.setColorAt(mesh.count++,leaf.color)
+    mesh.instanceColor.needsUpdate=true
     // Sample actual leaf cards from the active LOD, even on torn trees.
     // Prefer the leeward edge so the leaf can clear the canopy.
     let best=-Infinity
@@ -62,7 +63,7 @@ export function fallingLeaves(scene,crowns){
     leaf.speed=(5+r()*6)*force
     leaf.phase=r()*6.28
     leaf.spin=(r()<.5?-1:1)*(2.2+r()*4)
-    leaf.size=.48+r()*.48
+    leaf.size=.57+r()*.50
     leaf.sink=3.9+r()*2.8
     leaf.rest=0
   }
@@ -81,30 +82,27 @@ export function fallingLeaves(scene,crowns){
       if(gust<.38+.36*Math.abs(Math.sin(t.spin*9)))continue
       t.nextDrop=time+3.5+r()*1.5
       if(winter&&r()<.75)continue
-      const count=1+Math.floor(r()*(t.dry?5:3))
+      const count=(t.dry?2:1)+Math.floor(r()*(t.dry?4:3))
       for(let j=0;j<count&&mesh.count<capacity;j++)release(t,time,dx,dz,gust*power)
     }
     const detail=T.MathUtils.smoothstep(k,1.5,3.2)
     for(let i=0;i<mesh.count;i++){
       const leaf=pool[i],{p,phase,spin,start}=leaf
-      const age=time-start,roll=age*spin+phase
+      const age=time-start,roll=((leaf.rest||time)-start)*spin+phase
       if(!leaf.rest&&age>0){
         const load=gustAt(time,p.x,p.z)*power
-        leaf.speed+=((1.65+load*13)-leaf.speed)*(1-Math.exp(-dt*2.9))
+        leaf.speed+=((1.35+load*9.5)-leaf.speed)*(1-Math.exp(-dt*2.9))
         const drift=2.1*Math.sin(roll)+1.35*Math.cos(age*2.1+phase)
         p.x+=(dx*leaf.speed-dz*drift)*dt
         p.z+=(dz*leaf.speed+dx*drift)*dt
-        p.y+=(1.8*Math.sin(roll*1.64)+2.6*load-leaf.sink*(1-Math.exp(-age*3)))*dt
+        p.y+=(1.8*Math.sin(roll*1.64)+1.65*load-leaf.sink*(1-Math.exp(-age*3)))*dt
         const ground=surface(p.x,p.z)+.09
         if(p.y<=ground){p.y=ground;leaf.rest=time}
       }
       if(age>15||leaf.rest&&time-leaf.rest>1.7){
-        mesh.getColorAt(i,oldTint)
-        mesh.getColorAt(mesh.count-1,tint)
-        mesh.setColorAt(i,tint)
-        mesh.setColorAt(mesh.count-1,oldTint)
-        mesh.instanceColor.needsUpdate=true
         pool[i]=pool[--mesh.count];pool[mesh.count]=leaf
+        mesh.setColorAt(i,pool[i].color)
+        mesh.instanceColor.needsUpdate=true
         i--;continue
       }
       const settle=leaf.rest?T.MathUtils.smoothstep(time-leaf.rest,0,.28):0

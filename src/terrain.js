@@ -320,12 +320,12 @@ function ground(scene,shadows,bays,plants){
       ${bocage?`
         vec3 crop=texture2D(farmTint,vMapUv+(sod.rg-.5)*vec2(.0012,.0018)).rgb*2.;
         // Damp pastures hold less yellow light. Keep churned lanes and
-      // exposed clay independent of the grass and crop response.
-      vec3 pasture=base*pow(crop,vec3(1.13));
-      float leafValue=dot(pasture,vec3(.22,.68,.1));
-      pasture=mix(pasture,vec3(leafValue),.18);
-      pasture*=mix(vec3(.94,.96,.91),vec3(.58,.66,.68),damp*.78+field.g*.22);
-      base=mix(pasture,base,blend);
+        // exposed clay independent of the grass and crop response.
+        vec3 pasture=base*pow(crop,vec3(1.13));
+        float leafValue=dot(pasture,vec3(.22,.68,.1));
+        pasture=mix(pasture,vec3(leafValue),.18);
+        pasture*=mix(vec3(.94,.96,.91),vec3(.58,.66,.68),damp*.78+field.g*.22);
+        base=mix(pasture,base,blend);
       `:''}
       // Small offsets break the lips of the ruts without losing their shape.
       float profile=texture2D(roadTex,vMapUv+((sod.rg-.5)*1.7+(grit.rg-.5)*.68)/vec2(3600.,2400.)).r;

@@ -226,10 +226,15 @@ export function view(game){
     }
     landscape.water.reflect(renderer,cam,center,layout)
     // The model workshop shares this renderer but uses its own OutputPass.
-    const previous=renderer.toneMapping
-    renderer.toneMapping=T.AgXToneMapping
-    renderer.render(scene,cam)
-    renderer.toneMapping=previous
+    const previous=renderer.toneMapping,exposure=renderer.toneMappingExposure
+    renderer.toneMapping=T.ReinhardToneMapping
+    renderer.toneMappingExposure=1.16
+    try{
+      renderer.render(scene,cam)
+    }finally{
+      renderer.toneMapping=previous
+      renderer.toneMappingExposure=exposure
+    }
     ctx.clearRect(0,0,w,h)
     if(winter||front.id==='normandia'){
       ctx.strokeStyle=winter?'#e8f4ff99':'#c5d5db33';ctx.lineWidth=winter?1.6:.68

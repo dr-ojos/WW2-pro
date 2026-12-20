@@ -40,7 +40,7 @@ export function deepenShade(shader,strength,castOnly=false){
       float sunPower=dot(directionalLights[0].color,vec3(1.))*sunThroughCloud;
       float visibility=dot(directLight.color,vec3(1.))/max(sunPower,.0001);
       ${castOnly?'':'visibility*=smoothstep(0.,.38,dot(geometryNormal,directLight.direction));'}
-      reflectedLight.indirectDiffuse*=1.-(${strength})*(1.-clamp(visibility,0.,1.));
+      reflectedLight.indirectDiffuse*=1.-(isOrthographic?.78:1.)*(${strength})*(1.-clamp(visibility,0.,1.));
     #endif
   `)
 }
