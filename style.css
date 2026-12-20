@@ -26,3 +26,40 @@ body.editing #editor{display:block}body.editing #game>*:not(#scene):not(#editor)
 #editor .block{border-top:1px solid #ffffff22;padding-top:9px}
 #editor .dock{max-width:calc(100vw - 400px);flex-wrap:wrap}
 #editor .dock button{flex:0 0 auto}
+
+/* Desktop command strip */
+#game>.panel{border-radius:2px;background:linear-gradient(135deg,#283024f5,#151b17f2);border:1px solid #d5c3996b;box-shadow:0 2px 12px #090d0bcc,inset 0 0 0 2px #14181277}
+#game>header{top:13px;left:13px;padding:10px 15px!important}
+#game>.time{top:13px;right:13px}
+#game>.panel button{border-radius:2px}
+#game h1{font:700 22px/1.15 Georgia,serif}
+#board{left:13px;bottom:13px;padding:8px}
+#board .row{margin:1px 1px 8px}
+#map{width:clamp(192px,16vw,286px)}
+#squads,#commands{bottom:13px;padding:10px 12px}
+#squads{left:calc(clamp(192px,16vw,286px) + 40px)}
+#commands{right:13px}
+#groups button{min-width:96px;padding:6px 8px}
+#groups svg{width:24px;height:16px}
+#groups .units{font-size:12px}
+.actions button{height:53px;padding:8px}
+#tip{bottom:127px;color:#fff6d6;font-size:12px}
+#alert{color:#fff5d7}
+@media(max-width:1100px){#commands .actions b{display:none}#groups button{min-width:81px;padding:6px 4px}#squads,#commands{padding:8px}#commands .actions button{padding:4px}}
+@media(max-width:927px){#commands{bottom:122px}}
+#dispatch{right:13px;top:76px;padding:6px;display:flex;align-items:center;gap:4px}
+#dispatch button{font-size:12px;padding:6px 8px;min-height:30px}
+#stock,.cost,#drawer em{color:#e9c67d;font:600 12px Menlo,monospace}
+#stock{padding:0 7px}
+#drawer{right:13px;top:127px;width:338px;max-height:calc(100vh - 250px);overflow:auto;scrollbar-color:#72684e #232821}
+#drawer button{padding:6px 9px}
+#drawer p{font-size:13px}
+#drawer .supply{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px 0 14px}
+#drawer .supply button,#drawer button[data-front],.soldier>div{justify-content:space-between;display:flex;align-items:center}
+#drawer button[data-front]{width:100%;padding:12px 8px;margin-bottom:7px}
+#drawer button span,.soldier span{color:#b6e2ce;font-size:12px}
+.soldier{border-top:1px solid #ffffff25;padding:9px 0;font-size:12px;color:#d0d0c2}
+.soldier>div{margin:3px 0}.soldier b{font-size:14px;color:#fff6dc}.soldier.down{opacity:.6}
+.soldier progress{width:80px;height:7px;accent-color:#90c595}
+#alert{top:14%;font-size:16px}
+#modal{z-index:3}

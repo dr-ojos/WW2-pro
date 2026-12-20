@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const files = [
   'index.html', 'frente.js', 'style.css', 'README.md', 'LICENSE-three.txt',
   'vendor/muster/LICENSE', 'vendor/ez-tree/LICENSE', 'vendor/ez-tree/TEXTURES.md',
-  'docs/impacto.jpg'
+  'docs/despliegue.jpg', 'docs/aldea.jpg', 'docs/escala.jpg', 'docs/personal.jpg', 'docs/posicion.jpg'
 ]
 const name = 'Frente-del-Rio.zip'
 const dir = mkdtempSync('.portable-')

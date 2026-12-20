@@ -1,3 +1,4 @@
+import {winter,desert} from './theaters.js'
 import {figure} from './infantry.js'
 import {specimen} from './grove.js'
 import {cottage} from './village.js'
@@ -12,13 +13,17 @@ import {vehicle,finish} from './armor.js'
 
 const $=id=>document.getElementById(id)
 const defaults={
-  version:1,light:'#fff0d4',power:2.56,ambient:1.74,dustColor:'#ac9575',
+  version:1,light:'#fff2de',power:3.35,ambient:1.27,dustColor:'#ac9575',
   ground:'#fff8ef',foliage:'#f2f2de',walls:'#fff7eb',wood:'#f9edde',relief:.65,
   sherman:{paint:'#676846',camo:'#363f2c',accent:'#827355',coverage:.38,pattern:1.16,wear:1.84,dust:1.42,rough:.65},
   panzer:{paint:'#b8a478',camo:'#525b38',accent:'#72452e',coverage:.47,pattern:1.13,wear:1.64,dust:1.31,rough:.72}
 }
 const presets={
   'Valle del río':defaults,
+  'Cielo de plomo':{...defaults,power:2.43,light:'#e7e5da',ambient:1.39,ground:'#e5e6e3',foliage:'#c6c5aa',walls:'#dad5c9',wood:'#d5c7ae',relief:1.18,dustColor:'#65513f',
+    sherman:{...defaults.sherman,wear:2.8,dust:2.25,rough:.46},panzer:{...defaults.panzer,wear:2.65,dust:2.06}},
+  'Frente helado':{...defaults,power:2.55,light:'#dce7fa',ambient:1.43,ground:'#eaf4ff',foliage:'#b5b6be',relief:.91},
+  'Polvo del sur':{...defaults,power:3.45,light:'#ffdeb4',ambient:1.36,ground:'#ffe3c3',foliage:'#c6b182',walls:'#ffe1ba',relief:1.13},
   'Bosque húmedo':{...defaults,power:1.8,light:'#e8f5ff',ground:'#d4e6da',foliage:'#baddbb',relief:1.1,wood:'#aa9081',dustColor:'#665543',
     sherman:{...defaults.sherman,paint:'#46533e',coverage:.39,dust:.8,rough:.39},panzer:{...defaults.panzer,paint:'#8e835c',coverage:.54,rough:.43}},
   'Campiña al atardecer':{...defaults,light:'#ffcb8d',power:3.4,ambient:1.18,ground:'#ffeed2',walls:'#ffe7c9',foliage:'#ffdcad',
@@ -57,7 +62,7 @@ export function studio(view){
   const {renderer,scene,sun,landscape}=view
   const hemi=scene.children.find(o=>o.isHemisphereLight)
   let art,library=stored(libraryKey,{}),working,active=false,index=0,original=false,old,rig
-  try{art=validate(stored(currentKey,defaults))}catch{art=structuredClone(defaults)}
+  try{art=validate(stored(currentKey,presets[winter?'Frente helado':desert?'Polvo del sur':'Cielo de plomo']))}catch{art=structuredClone(defaults)}
   function setLighting(s,h,values){
     s.color.set(values.light);s.intensity=values.power;h.intensity=values.ambient
   }
@@ -88,6 +93,7 @@ export function studio(view){
     const ground=new T.Mesh(new T.PlaneGeometry(440,440),new T.MeshStandardMaterial({color:0x222926}))
     ground.rotation.x=-Math.PI/2;ground.position.y=-1.1;ground.receiveShadow=true
     const models=[vehicle(0),vehicle(1),new T.Group(),figure(2,true),figure(3,true),cottage(home),specimen(species)]
+    for(const tank of models.slice(0,2))tank.scale.setScalar(4.15)
     scene.add(hemi,sun,base,grid,ground,...models)
     const controls=new OrbitControls(cam,renderer.domElement)
     controls.minDistance=13;controls.maxDistance=115;controls.maxPolarAngle=1.55

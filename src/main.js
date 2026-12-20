@@ -1,3 +1,4 @@
+import {command} from './command.js'
 import {studio} from './studio.js'
 import {battle} from './battle.js'
 import {view} from './view.js'
@@ -40,6 +41,7 @@ function center(){
 }
 function pick(i,focus=false){v.selected=new Set(group(i));if(focus)center()}
 pick(1)
+const commandPanel=command(game,v,selected,report)
 const icon=tank=>'<svg viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="30" height="18"/>'+(tank?'<ellipse cx="16" cy="10" rx="12" ry="6"/>':'<path d="M1 1L31 19M1 19L31 1"/>')+'</svg>'
 const names=['Alfa','Bravo','Charlie']
 for(const [i,b] of game.bases.entries()){
@@ -51,13 +53,16 @@ for(const [i,b] of game.bases.entries()){
   sec.onclick=()=>move({x:b.x-80,z:b.z});$('sectors').append(sec)
 }
 function update(){
+  commandPanel.update()
   const two=n=>String(Math.floor(n)).padStart(2,'0')
   $('clock').textContent=two(game.time/60)+':'+two(game.time%60)
   $('mission').textContent=game.held?'RESISTE '+Math.ceil(65-game.held)+' S':'CONTROLA LOS TRES PUENTES'
   const list=selected()
-  $('selected').textContent=list.length?list.length+' SELECCIONADAS':'SIN SELECCIÓN'
+  $('selected').textContent=list.length===1?'1 SELECCIONADA':list.length?list.length+' SELECCIONADAS':'SIN SELECCIÓN'
   $('count').textContent=friendly().length+' unidades en pie'
   $('artyLabel').textContent=game.cool?Math.ceil(game.cool)+' s':'Artillería'
+  $('dig').disabled=!list.some(u=>!u.tank&&!u.dig)
+  $('dig').classList.toggle('active',list.some(u=>u.dig))
   $('arty').disabled=!!game.cool;$('arty').classList.toggle('active',v.art)
   for(let i=0;i<3;i++){
     const btn=$('groups').children[i],g=group(i)
@@ -73,8 +78,9 @@ function update(){
     $('guide').hidden=true;$('resume').hidden=true;modal.hidden=false
   }
 }
-function stop(){for(const u of selected()){u.path=[];u.focus=null}v.art=false}
+function stop(){v.plan=null;for(const u of selected()){u.path=[];u.focus=null;u.halt=true;u.dig=0;u.seeking=false}v.art=false}
 function arty(){
+  commandPanel.hide();v.plan=null
   if(!game.cool){v.art=!v.art;report(v.art?'Clic para bombardear · Esc para cancelar':'')}
 }
 function pause(){
@@ -86,12 +92,13 @@ $('pause').onclick=pause;$('help').onclick=$('resume').onclick=help
 $('reset').onclick=()=>location.reload()
 $('speed').onclick=()=>{speed=speed===1?2:1;$('speed').textContent=speed+'×'}
 $('sound').onclick=()=>{enabled=!enabled;$('sound').textContent=enabled?'♫':'×♫';audioStart()}
+$('dig').onclick=()=>{v.art=false;game.dig(selected())}
 $('center').onclick=center;$('stop').onclick=stop;$('arty').onclick=arty
 window.addEventListener('pointerdown',audioStart)
 window.addEventListener('contextmenu',e=>e.preventDefault())
 window.addEventListener('keydown',e=>{
   if(editor.active){if(e.key==='Escape')editor.cancel();return}
-  if(e.code==='KeyT'){editor.open();key.clear();return}
+  if(e.code==='KeyT'&&modal.hidden){commandPanel.hide();v.plan=null;editor.open();key.clear();return}
   if(e.code==='Space'||e.key.startsWith('Arrow'))e.preventDefault()
   if(e.repeat)return
   audioStart()
@@ -99,6 +106,9 @@ window.addEventListener('keydown',e=>{
   key.add(e.code)
   if(/^Digit[123]$/.test(e.code))pick(Number(e.key)-1,true)
   switch(e.code){
+    case 'KeyB':commandPanel.toggle('buildPanel');break
+    case 'KeyI':commandPanel.toggle('inspect');break
+    case 'KeyG':$('dig').click();break
     case 'KeyS':stop();break
     case 'KeyR':arty();break
     case 'KeyF':center();break
@@ -106,7 +116,7 @@ window.addEventListener('keydown',e=>{
     case 'KeyM':$('sound').click();break
     case 'Space':pause();break
     case 'KeyH':help();break
-    case 'Escape':if(v.art)v.art=false;else v.selected.clear();v.drag=null;report('');break
+    case 'Escape':if(commandPanel.active)commandPanel.hide();else if(v.plan)v.plan=null;else if(v.art)v.art=false;else v.selected.clear();v.drag=null;report('');break
   }
 })
 window.addEventListener('keyup',e=>key.delete(e.code))
@@ -115,9 +125,13 @@ function nearest(x,y,team){
   let target=null,d=Infinity
   for(const u of game.units){
     if(!u.visible||!u.hp||u.team!==team)continue
+    for(const man of u.men||[])if(man.hp){
+      const pt=v.project(man),r=Math.hypot(x-pt.x,y-pt.y+2*v.scale())
+      if(r<Math.max(8,v.scale()*4)&&r<d){d=r;target=u}
+    }
     const p=v.project(u)
-    const r=Math.min(Math.hypot(x-p.x,y-p.y+3*v.scale()),Math.hypot(x-p.x,y-p.y+13*v.scale()+10))
-    if(r<Math.max(15,v.scale()*14)&&r<d){target=u;d=r}
+    const r=Math.min(Math.hypot(x-p.x,y-p.y+2*v.scale()),Math.hypot(x-p.x,y-p.y+(u.tank?9:10)*v.scale()+7))
+    if(r<Math.max(15,v.scale()*10)&&r<d){target=u;d=r}
   }
   return target
 }
@@ -130,9 +144,11 @@ function order(p,target){
 canvas.onpointerdown=e=>{
   const {clientX:x,clientY:y}=e
   canvas.setPointerCapture(e.pointerId)
+  if(e.button===2&&v.plan){v.plan=null;report('');return}
   if(e.button===2)order(v.ground(x,y),nearest(x,y,1))
   if(e.button===1)pan={x,y}
   if(e.button===0){
+    if(v.plan){if(game.request(v.plan,v.ground(x,y)))v.plan=null;return}
     if(v.art){game.barrage(v.ground(x,y));v.art=false;report('Artillería en camino');return}
     v.drag={x,y}
   }
@@ -140,7 +156,7 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   const x=e.clientX,y=e.clientY
   v.pointer={x,y}
-  if(pan){move(v.ground(innerWidth/2+pan.x-x,innerHeight/2+pan.y-y));pan={x,y}}
+  if(pan){v.shift(pan.x-x,pan.y-y);pan={x,y}}
 }
 canvas.onpointerup=e=>{
   if(e.button===1)pan=null
@@ -177,8 +193,8 @@ let last=performance.now(),acc=0,nextUI=0
 function frame(t){
   const delta=Math.max(0,Math.min(.18,(t-last)/1000));last=t
   if(editor.active){editor.draw()}else if(modal.hidden){
-    const d=delta*v.span*.74
-    move({x:v.center.x+d*(key.has('ArrowRight')-key.has('ArrowLeft')),z:v.center.z+d*(key.has('ArrowDown')-key.has('ArrowUp'))})
+    const d=delta*innerWidth*.65
+    if(key.size)v.shift(d*(key.has('ArrowRight')-key.has('ArrowLeft')),d*(key.has('ArrowDown')-key.has('ArrowUp')))
     if(!paused){
       acc+=delta*speed
       while(acc>=1/30){game.step(1/30);acc-=1/30}

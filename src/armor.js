@@ -1,3 +1,4 @@
+import {metre} from './scale.js'
 import * as T from 'three'
 import sherman from '../vendor/muster/assets/usa/m4a3-sherman.asset.ts'
 import panzer from '../vendor/muster/assets/germany/panzer-iv-h.asset.ts'
@@ -16,7 +17,7 @@ export function vehicle(team){
     head.group.position.copy(turret.position)
     model.add(base.group,head.group)
     model.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
-    model.scale.setScalar(4.15)
+    model.scale.setScalar(metre)
     templates[team]=model
     console.info(def.name,base.stats.triangles+head.stats.triangles,'triangles')
   }

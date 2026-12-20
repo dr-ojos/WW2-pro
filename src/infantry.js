@@ -1,3 +1,4 @@
+import {metre} from './scale.js'
 import {detailTexture} from '../vendor/muster/core/materials/textures.ts'
 import * as T from 'three'
 import usLeader from '../assets/figure0.bin'
@@ -44,7 +45,9 @@ const motion=`
   transformed.z += reach * swing*.47 - knee*raise*.23;
   transformed.y += (1.-high)*(.09*abs(swing)+.18*raise*knee);
   transformed.z += high*(position.y-.92)*gait.z;
-  transformed.y -= high*gait.w;
+  float bend = smoothstep(.12,.86,position.y);
+  transformed.y -= bend*gait.w;
+  transformed.z += (1.-high)*bend*gait.w*.55;
 `
 function rig(mat,gait){
   mat.onBeforeCompile=shader=>{
@@ -74,37 +77,42 @@ export function figure(index,preview=false){
   m.customDepthMaterial=rig(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),gait)
   m.castShadow=m.receiveShadow=true
   m.name=['Jefe de escuadra · EE. UU.','Jefe de escuadra · Alemania','Fusilero · EE. UU.','Fusilero · Alemania'][index]
-  m.scale.setScalar(preview?9.3:4.45)
-  m.userData.update=(phase,k,moving,shoot)=>{
+  m.scale.setScalar(preview?9.3:metre)
+  m.userData.update=(phase,k,moving,shoot,duck=0)=>{
     m.geometry=pair[k>8?0:1]
-    gait.set(moving?Math.sin(phase):0,moving?Math.cos(phase):0,moving?.19:shoot?.09:0,shoot?.055:0)
+    gait.set(moving?Math.sin(phase):0,moving?Math.cos(phase):0,moving?.19:duck*.46+(shoot?.09:0),duck+(shoot?.055:0))
   }
   return m
 }
 
 export function squad(root,u){
-  const members=[[5,-1],[.4,-6],[-1,6],[-7,-3],[-8,8]].map(([x,z],i)=>{
-    const m=figure(u.team+(i?2:0))
-    m.scale.multiplyScalar(1+Math.sin(i*63+u.id)*.038)
+  const men=u.men.map(p=>{
+    const m=figure(u.team+(p.slot?2:0))
+    m.scale.multiplyScalar(1+Math.sin(p.drift)*.03)
     root.add(m)
-    return {m,x,z,seed:7.1*i+9*u.id}
+    if(p.slot===1||p.slot===2){
+      const pack=new T.Mesh(new T.BoxGeometry(.265,.22,.11),new T.MeshStandardMaterial({color:p.slot===1?0xc9c4a2:0x534c36}))
+      pack.position.set(0,1.18,-.22);m.add(pack)
+      if(p.slot===1)for(const w of [.034,.13]){
+        const stripe=new T.Mesh(new T.BoxGeometry(w,.164-w,.014),new T.MeshStandardMaterial({color:0x733421}))
+        stripe.position.set(0,0,-.06);pack.add(stripe)
+      }
+    }
+    return m
   })
-  let facing=u.yaw,last=0
   return (time,k)=>{
-    const angle=(u.moving?u.yaw:u.aim)-facing
-    facing+=Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,Math.max(0,time-last)*5)
-    last=time
-    for(const [i,{m,x,z,seed}] of members.entries()){
-      m.visible=u.hp>u.max*i/5
-      if(!m.visible)continue
-      const phase=time*(14+Math.sin(seed)*.48)+seed
-      const dx=x*Math.cos(facing)-z*Math.sin(facing),dz=x*Math.sin(facing)+z*Math.cos(facing)
-      const px=u.x+dx,pz=u.z+dz
-      const ground=onBridge(px,pz)?1.1:altitude(px,pz)
-      m.position.set(dx,ground-root.position.y+(u.moving?.17*Math.abs(Math.sin(phase)):.015*Math.sin(time*2+seed)),dz)
-      m.rotation.y=Math.PI/2-(u.moving?u.yaw:u.aim)+(u.target?(i?-.84:-.59):.22*Math.sin(seed+time*.51))
-      m.rotation.z=u.moving?.038*Math.cos(phase):.012*Math.sin(time*2+seed)
-      m.userData.update(phase,k,u.moving,!!u.target)
+    for(const p of u.men){
+      const m=men[p.slot]
+      m.visible=!!p.hp
+      if(!p.hp)continue
+      const ground=onBridge(p.x,p.z)?1.1:altitude(p.x,p.z)
+      const phase=time*(14+Math.sin(p.drift)*.68)+p.drift
+      m.position.set(p.x-u.x,ground-root.position.y+(u.bay&&!u.moving?.38:0)+(p.moving?.1*Math.abs(Math.sin(phase)):.015*Math.sin(phase*.15)),p.z-u.z)
+      const aim=p.aim+(p.target?(p.slot?.84:.59):.15*Math.sin(p.drift+time*.51))
+      m.rotation.y=Math.PI/2-aim
+      m.rotation.z=p.moving?.038*Math.cos(phase):.012*Math.sin(phase*.15)
+      const duck=p.aid||u.dig ? .35+.12*Math.sin(time*4+p.drift) : p.moving ? 0 : Math.max(p.duck ? .27 : 0,p.stress*.44)
+      m.userData.update(phase,k,p.moving,!!p.target,duck)
     }
   }
 }

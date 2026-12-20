@@ -1,3 +1,7 @@
+import {wireHeight,wireOffsets} from './scale.js'
+import {yard,power} from './farm.js'
+import {winter,desert,front} from './theaters.js'
+import {verges} from './verges.js'
 import * as T from 'three'
 import grass from '../assets/grass.jpg'
 import dirt from '../assets/dirt.jpg'
@@ -10,7 +14,7 @@ import trees from '../assets/trees.png'
 import {villageScene} from './village.js'
 import {woods} from './grove.js'
 import metal from '../assets/metal.jpg'
-import {W,H,altitude,forest,houses,river,sites,road,random,dist} from './world.js'
+import {W,H,bend,altitude,forest,houses,river,sites,road,random,dist} from './world.js'
 const rand=random(993)
 function texture(url,linear=false){
   const t=new T.TextureLoader().load(url)
@@ -22,7 +26,7 @@ export const armor=new T.MeshStandardMaterial({map:texture(metal),normalMap:text
 export function canvas(w,h=w){
   const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d')
 }
-function ground(scene,shadows){
+function ground(scene,shadows,bays){
   // Red channel blends soil, green controls shade, blue is the river mask.
   const c=canvas(5400,3600)
   c.scale(1.5,1.5);c.translate(1800,1200)
@@ -47,8 +51,30 @@ function ground(scene,shadows){
     for(let j=0;j<w;j+=3.5)c.fillRect(j-w/2,-h/2,1.35,h)
     c.restore()
   }
+  // Contour strips around the farms with uncut grass between furrows.
+  const detail=random(88572)
+  for(const site of sites)for(const side of [-1,1]){
+    for(let x=-1710;x<1660;x+=190+detail()*120){
+      const z=site.z+side*(123+detail()*35)
+      if(Math.abs(x-river(z))<260)continue
+      c.save()
+      c.translate(x,z);c.rotate(detail()*.33-.18)
+      const w=130+detail()*86,h=95+detail()*105
+      c.fillStyle=detail()<.52?'#72e200ad':'#91a000bd'
+      c.fillRect(-w/2,-h/2,w,h)
+      for(let a=-w/2;a<w/2;a+=3.7){
+        c.fillStyle='#2d430043';c.fillRect(a,-h/2,1.3,h)
+        c.fillStyle='#b0f80049';c.fillRect(a+1.4,-h/2,1.3,h)
+      }
+      c.restore()
+    }
+  }
   for(const f of forest)stain(f.x,f.z,f.r*1.38,'#093600fa')
-  for(const b of houses)stain(b.x,b.z,53,'#ff8700')
+  for(const b of houses){
+    stain(b.x,b.z,53,'#ff8700')
+    for(let j=0;j<24;j++)stain(b.x+(detail()-.5)*40,b.z+detail()*23,3+detail()*6,'#88520083')
+    for(let j=0;j<14;j++)stain(b.x+detail()*5,b.z+12+j*2,3+detail()*4,'#e3a40086')
+  }
   function path(points){
     for(const [size,color] of [[32,'#8b990050'],[24,'#c9aa0088'],[20,'#f9ce00'],[15,'#fff900'],[8,'#f6ca00'],[5,'#f7e700']])line(points,color,size)
     for(const [x,z] of points)stain(x+rand()*26-13,z+rand()*26-13,3+rand()*9,'#fffa00aa')
@@ -59,8 +85,20 @@ function ground(scene,shadows){
     }
   }
   const vertical=f=>Array.from({length:601},(_,j)=>[f(j*4-1200),j*4-1200])
-  for(const s of sites)path(Array.from({length:901},(_,j)=>[j*4-1800,s.z+Math.sin(j*.04)*5+rand()]))
+  for(const s of sites)path(Array.from({length:901},(_,j)=>[j*4-1800,s.z+bend(j*4-1800,s)+rand()]))
   for(const a of [-1090,-450,540,1230])path(vertical(z=>a+58*Math.sin(z*.006)+rand()))
+  // Water-filled ruts and torn edges from heavy traffic.
+  for(const site of sites)for(let n=0;n<960;n++){
+    const x=detail()*W-1800,z=site.z+bend(x,site)+(detail()-.5)*29
+    if(Math.abs(x-site.bridge)<100)continue
+    const q=detail()*3
+    stain(x,z,1+q*1.4,'#56380099')
+    if(q>2.2){
+      c.save();c.translate(x,z);c.rotate(.18*Math.sin(x*.038))
+      c.fillStyle='#e85e00ce';c.beginPath();c.ellipse(0,0,q*(1+detail()),q*.58,0,0,6.29);c.fill()
+      c.restore()
+    }
+  }
   const points=vertical(river)
   for(const [w,col] of [[116,'#69770088'],[100,'#be9900'],[94,'#8ba340'],[90,'#1481cf'],[78,'#209aff'],[66,'#2076ff']])line(points,col,w)
   for(let j=0;j<22000;j++){
@@ -82,21 +120,59 @@ function ground(scene,shadows){
       c.fillStyle='#37200086';c.fillRect(x+Math.cos(t)*l,z+Math.sin(t)*l,rand()*1.8,rand()*1.5)
     }
   }
+  // Scalloped shell holes, exposed subsoil and tread prints at the assembly areas.
+  for(const {z,bridge} of sites){
+    for(const sign of [-1,1]){
+      for(let i=0;i<24;i++){
+        const x=bridge-196-detail()*225,pz=z+sign*(23+detail()*76)
+        const r=3+detail()*8
+        stain(x,pz,r*2,'#ff8a00')
+        stain(x,pz,r*1.2,'#fcce00')
+        stain(x,pz+1,r,'#230f00')
+        stain(x,pz+1,r*.56,'#190800')
+        for(let j=0;j<55;j++){
+          const a=detail()*6.283,l=r*(.65+detail()**2*1.3),q=detail()*1.8
+          c.fillStyle=detail()>.38?'#801300a0':'#efff0075'
+          c.fillRect(x+l*Math.sin(a),pz+l*Math.cos(a),q,q)
+        }
+      }
+      for(const start of [-900,-320,-1180])for(const offset of [-4.8,4.8]){
+        for(let i=0;i<77;i++){
+          const xx=start-i*1.56,zz=z+sign*(24-19*Math.sin(i*.022))+offset+bend(xx,sites.find(site=>site.z===z))*(i/77)
+          c.fillStyle='#ac37006d';c.fillRect(xx,zz,1.9,3)
+          c.fillStyle='#270d0070';c.fillRect(xx,zz,.8,3)
+        }
+      }
+    }
+  }
+  for(const p of bays)for(let j=-14;j<=14;j+=3){
+    stain(p.x,p.z+j,19,'#ff950099')
+    stain(p.x,p.z+j,11,'#6e2500')
+  }
   for(const [x,z,r,color] of shadows)stain(x,z,r,color)
+  // Soft broken cloud shadows across both fields and roads.
+  for(let i=0;i<720;i++){
+    const x=detail()*W-W/2,z=detail()*H-H/2
+    if(Math.abs(x-river(z))>120)stain(x,z,40+detail()*135,'#00520042')
+  }
   const map=new T.CanvasTexture(c.canvas)
-  const mat=new T.MeshStandardMaterial({map,roughness:1,normalMap:texture(normal,true),normalScale:new T.Vector2(.47,.47)})
+  const mat=new T.MeshStandardMaterial({map,roughness:.91,normalMap:texture(normal,true),normalScale:new T.Vector2(.47,.47)})
   mat.normalMap.repeat.set(100,66.667)
   const g=texture(grass),d=texture(dirt),m=texture(mud)
   const clock={value:0}
   mat.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{mudTex:{value:m},grassTex:{value:g},soilTex:{value:d},time:clock})
     s.fragmentShader='uniform sampler2D grassTex,soilTex,mudTex;uniform float time;\n'+s.fragmentShader.replace('#include <map_fragment>',`
-      vec3 mask=texture2D(map,vMapUv).rgb;
+      vec2 erosion=texture2D(mudTex,vMapUv*vec2(32.,21.)).rg;
+      vec3 mask=texture2D(map,vMapUv+(erosion-.2)*vec2(.0019,.0027)).rgb;
       vec2 coord=vMapUv*vec2(100.,66.667);
-      vec3 turf=texture2D(grassTex,coord).rgb*vec3(.83,1.18,.89);
+      vec3 turf=texture2D(grassTex,coord).rgb*vec3(.81,1.32,1.02);
       vec3 clay=texture2D(soilTex,coord*.81).rgb;
       float patches=texture2D(soilTex,coord*.25).g;
-      turf*=mix(vec3(.55,.83,.68),vec3(1.45,1.24,.91),smoothstep(.09,.38,patches));
+      turf*=mix(vec3(.46,.80,.72),vec3(1.52,1.33,1.02),smoothstep(.09,.38,patches));
+      vec3 meadow=texture2D(grassTex,coord*.18+vec2(.3,.5)).rgb;
+      turf=mix(turf,meadow*vec3(.72,1.34,1.12),.23);
+      turf*=mix(vec3(.72,.9,.87),vec3(1.24,1.12,.86),smoothstep(.09,.34,meadow.g));
       float blend=smoothstep(.18,.91,mask.r+0.36*(turf.g-.23));
       vec3 base=mix(turf,clay*1.08,blend)*pow(mask.g,1.8)*1.55;
       vec3 earth=texture2D(mudTex,coord*1.72).rgb;
@@ -106,6 +182,15 @@ function ground(scene,shadows){
       float wave=texture2D(soilTex,coord*vec2(.6,4.)+vec2(time*.018,0.)).g;
       water+=vec3(.28,.31,.27)*smoothstep(.61,.92,wave+ripples*.6);
       water*=.66+smoothstep(.65,1.,mask.b)*.38;
+      float wet=smoothstep(.62,.92,mask.r)*(1.-smoothstep(.28,.51,mask.g));
+      float variability=texture2D(mudTex,coord*.069).r;
+      base=mix(base,earth*.53,smoothstep(.48,.67,variability+patches*.5)*.58);
+      base=mix(base,vec3(.089,.115,.125)*(.55+wave*.64),wet*.8);
+      base*=mix(vec3(.61,.79,.91),vec3(1.06,.99,.85),smoothstep(.07,.30,variability));
+      base=mix(base,vec3(dot(base,vec3(.25,.62,.13))),.19);
+      ${winter?`float frost=smoothstep(.23,.68,mask.g+.34*meadow.r-mask.r*.57);
+        base=mix(base,vec3(.63,.71,.78)*(.61+.64*earth.r+.34*meadow.r),frost*.93);
+        water*=vec3(.84,.95,1.3);`:desert?`base=mix(base,vec3(.56,.39,.23)*(.54+earth.r+patches*.39),.65*mask.g+.19);water*=vec3(2.2,1.25,.74);`:front.id==='este'?`base*=vec3(.85,.79,.73);base=mix(base,earth*.41,.36);`:''}
       diffuseColor.rgb*=mix(base,water,smoothstep(.18,.76,mask.b));
     `)
   }
@@ -135,7 +220,7 @@ function atlas(url){
   })
   return {mat,shapes}
 }
-export function terrain(scene){
+export function terrain(scene,bays){
   const batch=new Map(),dummy=new T.Object3D(),shadows=[]
   const box=new T.BoxGeometry()
   const basic=new T.MeshStandardMaterial({roughness:.94}),leaves=atlas(trees),village=villageScene(scene),plants=[]
@@ -146,7 +231,7 @@ export function terrain(scene){
   const extra=random(797)
   const stone=new T.DodecahedronGeometry(.5)
   function put(x,y,z,w,h,d,col,rx=0,ry=0,rz=0,geo=box,mat=basic){
-    const key=[geo.id,mat.id,Math.floor(x/420),Math.floor(z/420)].join()
+    const key=[geo.id,mat.id,Math.floor(x/240),Math.floor(z/240)].join()
     if(!batch.has(key))batch.set(key,{geo,mat,items:[]})
     dummy.position.set(x,y+altitude(x,z),z);dummy.scale.set(w,h,d);dummy.rotation.set(rx,ry,rz,'YXZ');dummy.updateMatrix()
     batch.get(key).items.push([dummy.matrix.clone(),new T.Color(col)])
@@ -166,18 +251,17 @@ export function terrain(scene){
         put(x+(extra()-.5)*w*1.7,.48,z+extra()*15+7,size,size*.79,size*1.2,0xcab798,0,extra()*6,0,stone,masonry)
       }
     }
-    if(rand()<.6){
-      for(let j=-3;j<=3;j++)put(x+j*6,1.7,z+19,.8,3.4,.8,0x594734)
-      for(let j=1;j<=2;j++)put(x,j*1.29,z+19,37,.51,.6,0x8b7657)
-    }
+    rand()
+    yard(put,shadows,{x,z,w,h},previousHomes.length-1)
   }
   function tree(x,z,size){
-    if(road(x,z)||Math.abs(x+345)<65&&Math.abs(z-sites[Math.round(z/800+1)]?.z)<52||Math.abs(river(z)-x)<54||houses.some(h=>dist(h,{x,z})<25)||sites.some(b=>dist(b,{x,z})<73))return
-    const pick=rand(),index=size<11?3:pick<.38?0:pick<.78?1:2
+    if(desert&&rand()<.89)return
+    if(bays.some(b=>Math.abs(b.x-x)<12&&Math.abs(b.z-z)<17)||road(x,z)||Math.abs(x+345)<65&&Math.abs(z-sites[Math.round(z/800+1)]?.z)<52||Math.abs(river(z)-x)<54||houses.some(h=>dist(h,{x,z})<30)||sites.some(b=>dist(b,{x,z})<73))return
+    const pick=rand(),index=winter&&size>11&&pick<.86?1:size<11?(size<7?3:0):pick<.38?0:pick<.78?1:2
     const color=[0xd2d7bc,0xfaf5e6,0xe2dec7,0xfbe5c8,0xb1c2af][Math.floor(rand()*5)]
     const h=size*(index===1?1.52:1.13)
     const spin=(rand()-.5)*.32
-    if(index!==3)plants.push({type:index,x,z,h,size,color})
+    if(index!==3)plants.push({type:index,x,z,h:size<11?h*.6:h,size,color})
     else put(x,h*.27,z,size*1.24,h,size,color,-.9,0,spin,leaves.shapes[3],leaves.mat)
     shadows.push([x,z,size*.87,'#0924099e'])
   }
@@ -198,7 +282,7 @@ export function terrain(scene){
   // Broken hedgerows along the fields and road verges.
   for(const b of sites){
     for(let i=0;i<138;i++){
-      const x=extra()*W-1800,z=b.z+(extra()>.5?1:-1)*(18+extra()*156)
+      const x=extra()*W-1800,z=b.z+(extra()>.5?1:-1)*(33+extra()*141)
       for(let j=0;j<16;j++)tree(x+j*3,z+extra()*5,3+extra()*6)
     }
     for(const side of [-1,1])for(const bend of [-1,1]){
@@ -212,7 +296,7 @@ export function terrain(scene){
   for(const b of sites){
     for(let i=0;i<190;i++){
       const x=extra()*W-1800,side=extra()>.5?1:-1,z=b.z+side*(13+extra()*15)
-      if(Math.abs(x-b.bridge)<112)continue
+      if(Math.abs(x-b.bridge)<112||extra()<.75)continue
       for(let j=0;j<10;j++){
         const t=extra()*2.35+.5
         put(x+extra()*18,t*.43,z+extra()*5,t*2,t,t,0xd1c59b,-.9,0,0,leaves.shapes[3],leaves.mat)
@@ -221,7 +305,22 @@ export function terrain(scene){
     for(let i=0;i<43;i++){
       const x=extra()*W-1800,z=b.z+(extra()<.5?-1:1)*(65+extra()*73)
       if(Math.abs(x-b.bridge)<180||road(x,z))continue
-      for(let j=0;j<8;j++)if(extra()>.22&&!road(x+j*5.4,z))put(x+j*5.4,.95,z,5.6,1.8+extra()*1.8,2.3,0xefefe0,0,0,0,box,masonry)
+      const rubble=random(Math.floor(x*347+z*3))
+      for(let j=0;j<8;j++){
+        const px=x+j*5.4
+        if(extra()<=.22||road(px,z))continue
+        const h=1.8+extra()*.86,pz=z+Math.sin(.7*j)*.38
+        put(px,h*.5-.12,pz,5.5,h,1.22,0x948d79,0,0,.02,box,masonry)
+        shadows.push([px,pz,4.1,'#291908a0'])
+        for(let q=-1;q<=1;q++){
+          const xx=px+q*1.78
+          if(rubble()>.16)put(xx,h-.09,pz,1.77,.35,1.39,0x9d937e,0,rubble()*.1,rubble()*.12-.06,box,masonry)
+          for(const side of [-1,1]){
+            const size=.31+rubble()*.72
+            put(xx,.07,pz+side*.77,size*1.4,size,size,0x6d644d,0,rubble()*2,0,stone,masonry)
+          }
+        }
+      }
     }
   }
   for(const {x,z,bridge:b} of sites){
@@ -244,20 +343,64 @@ export function terrain(scene){
       for(const a of [-1,1])put(b+88*a,3,z+s*27,16,6,5,0x797668)
     }
     put(x,13,z,1,26,1,0x372e23)
-    for(let j=-1750;j<=1750;j+=65){
-      if(Math.abs(j-b)<150||Math.abs(j+320)<20)continue
-      put(j,7,z-14,.9,14,.9,0x514434)
-      put(j,13,z-14,.7,.8,6,0x594537)
-      if(j+65<b-150||j>b+150)put(j+32.5,13,z-14,65,.12,.12,0x302c25)
+    let prev=null
+    for(let j=-1750;j<=1750;j+=54+extra()*22){
+      if(Math.abs(j-b)<150||houses.some(h=>dist(h,{x:j,z:z-19})<23)){prev=null;continue}
+      const zz=z+bend(j,{bridge:b,z})-17.5-extra()*4,lean=(extra()-.5)*.06
+      const broken=extra()<.14
+      power(put,j,zz,lean,broken,Math.round(j/51))
+      if(prev&&!broken){
+        for(const off of wireOffsets){
+          let last=prev
+          for(let k=1;k<=6;k++){
+            const t=k/6,px=prev.x+(j-wireHeight*lean-prev.x)*t,pz=prev.z+(zz-prev.z)*t
+            const py=(1-t)*prev.y+t*(altitude(j,zz)+wireHeight)-Math.sin(t*Math.PI)*1.3
+            const mx=(last.x+px)*.5,mz=(last.z+pz)*.5+off,dx=px-last.x,dz=pz-last.z,dy=py-last.y
+            put(mx,(last.y+py)*.5-altitude(mx,mz),mz,Math.hypot(dx,dy,dz),.043,.043,0x2f2921,0,-Math.atan2(dz,dx),Math.atan2(dy,Math.hypot(dx,dz)))
+            last={x:px,z:pz,y:py}
+          }
+        }
+      }
+      prev=broken?null:{x:j-wireHeight*lean,z:zz,y:altitude(j,zz)+wireHeight}
     }
   }
+  // Welded Czech hedgehogs along the approaches, with central gussets.
+  const verge=random(931)
+  for(const site of sites){
+    for(const side of [-1,1]){
+      for(const base of [site.bridge-134,site.bridge+136,-180]){
+        for(let i=0;i<4;i++){
+          const x=base+verge()*9,z=site.z+side*(28+i*17+verge()*3)
+          if(Math.abs(x-river(z))<64||bays.some(b=>Math.abs(b.x-x)<12&&Math.abs(b.z-z)<18))continue
+          const a=verge()*.88
+          for(const [rot,tilt] of [[a,.79],[a,-.79],[a+1.57,.11]]){
+            put(x,3.15,z,10.7,.85,.48,0x62554a,0,rot,tilt,box,armor)
+            put(x,3.15,z,10.7,.34,1.21,0x796757,0,rot,tilt,box,armor)
+          }
+          put(x,3.15,z,1.95,2.16,1.4,0x4c4238,0,a,.4,box,armor)
+          shadows.push([x,z,5.6,'#301600c9'])
+        }
+      }
+      // A broken line of trees and tall grass separates the lanes and pasture.
+      for(let i=0;i<46;i++){
+        const x=-504+i*9,z=site.z+side*(105+9*Math.sin(i*.38)+verge()*5)
+        if(i%11>7)continue
+        if(verge()<.33)tree(x,z,16+verge()*22)
+        for(let j=0;j<4;j++)tree(x+j*2,z+verge()*8,7+verge()*3.8)
+      }
+    }
+  }
+  const smallProps=[]
   for(const {geo,mat,items} of batch.values()){
     const m=new T.InstancedMesh(geo,mat,items.length)
     items.forEach(([matrix,color],i)=>{m.setMatrixAt(i,matrix);m.setColorAt(i,color)})
     m.castShadow=true;m.receiveShadow=true;scene.add(m)
+    if(items.every(([matrix])=>matrix.getMaxScaleOnAxis()<2.15))smallProps.push(m)
   }
-  const clock=ground(scene,shadows),grove=woods(scene,plants)
-  return {clock,grove,village,apply(art){
+  const clock=ground(scene,shadows,bays),grove=woods(scene,plants)
+  return {clock,grove,village,grass:verges(scene,bays),
+    details(k){for(const m of smallProps)m.visible=k>1.25},
+    apply(art){
     leaves.mat.color.set(art.foliage)
     village.tint(art.walls);grove.tint(art.foliage)
     deck.color.set(art.wood)

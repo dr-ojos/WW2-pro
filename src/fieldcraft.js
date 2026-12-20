@@ -1,0 +1,88 @@
+import {sites,dist,road,river,altitude,houses,cover,sight,route,dry} from './world.js'
+
+// Each bay is a firing position. Its bank faces east (+1) or west (-1).
+export function defensiveLines(){
+  const bays=[]
+  for(const s of sites){
+    for(const [base,face] of [[s.bridge-173,1],[s.bridge+165,-1],[-218,1]]){
+      for(const side of [-1,1])for(const [j,dx] of [0,-9,-6].entries()){
+        const p={x:base+face*dx,z:s.z+side*(35+j*30),face}
+        if(canDig(p,bays))bays.push(p)
+      }
+    }
+  }
+  return bays
+}
+export function canDig(p,bays){
+  if(road(p.x,p.z)||altitude(p.x,p.z)>4)return false
+  for(const dz of [-15,0,15]){
+    if(Math.abs(p.x-river(p.z+dz))<75||altitude(p.x,p.z+dz)>4)return false
+  }
+  return !bays.some(b=>Math.abs(p.x-b.x)<21&&Math.abs(p.z-b.z)<29)
+    && !houses.some(b=>Math.abs(p.x-b.x)<b.w/2+12&&Math.abs(p.z-b.z)<b.h/2+16)
+}
+export function occupiedBay(p,bays){
+  return bays.find(b=>Math.abs(p.x-b.x)<7 && Math.abs(p.z-b.z)<14)
+}
+export function protection(u,from,game){
+  if(u.tank)return 1
+  if(!u.team&&game.posts?.some(b=>b.hp&&!b.left&&b.kind==='bunker'&&dist(b,u)<23))return .25
+  const bay=occupiedBay(u,game.bays)
+  if(bay && (from.x-u.x)*bay.face>dist(u,from)*.43)return .34
+  // A wreck only protects troops in its shadow as seen by the attacker.
+  for(const w of game.units){
+    if(!w.tank||w.hp||dist(w,u)>22)continue
+    const dx=from.x-u.x,dz=from.z-u.z,d=dx*dx+dz*dz
+    const t=((w.x-u.x)*dx+(w.z-u.z)*dz)/d
+    if(t>0&&t<1&&Math.hypot(u.x+t*dx-w.x,u.z+t*dz-w.z)<7)return .49
+  }
+  return cover(u)?.55:1
+}
+export function seekCover(u,from,game){
+  if(u.moving||(!u.team&&u.path.length)||u.dig||u.halt||u.focus||u.nextMove>game.time||protection(u,from,game)<1)return
+  u.nextMove=game.time+3
+  const candidates=game.bays.filter(b=>dist(b,u)<54&&(from.x-b.x)*b.face>dist(b,from)*.43)
+  for(const w of game.units)if(w.tank&&!w.hp&&dist(w,u)<42){
+    const f=13/(dist(from,w)||1)
+    candidates.push(dry({x:w.x+(w.x-from.x)*f,z:w.z+(w.z-from.z)*f}))
+  }
+  for(const p of candidates.sort((a,b)=>dist(u,a)-dist(u,b))){
+    if(game.units.some(v=>v!==u&&v.hp&&dist(v.path.at(-1)||v,p)<12))continue
+    if(!sight(u,p)||!sight(p,from)||protection(p,from,game)>=1)continue
+    if(game.bases.some(b=>dist(b,u)<72&&dist(b,p)>71))continue
+    const path=route(u,p)
+    if(!path.length||path.length>4)continue
+    u.path=path;u.seeking=true
+    return
+  }
+}
+export function fieldOrders(game,report){
+  game.bays=defensiveLines()
+  game.wounded=[]
+  game.dig=units=>{
+    const busy=game.bays.concat(game.units.filter(u=>u.hp&&u.dig))
+    let n=0
+    for(const u of units){
+      if(!u.hp||u.tank||u.team||!canDig(u,busy))continue
+      u.path=[];u.focus=null;u.dig=8;u.seeking=false;u.halt=false
+      busy.push(u);n++
+    }
+    report(n?'Excavando · 8 s':'Sitúa la infantería en terreno llano y libre, fuera del camino')
+    return n
+  }
+  return dt=>{
+    for(const u of game.units){
+      u.aid=null
+      if(!u.hp||u.tank)continue
+      u.stress=Math.max(0,u.stress-dt*.32)
+      if(u.dig>0){
+        u.dig=u.dig<dt+1e-8?0:u.dig-dt
+        if(!u.dig){
+          game.bays.push({x:u.x,z:u.z,face:Math.cos(u.aim)<0?-1:1})
+          report('Trinchera preparada')
+        }
+      }
+      u.bay=occupiedBay(u,game.bays)
+    }
+  }
+}

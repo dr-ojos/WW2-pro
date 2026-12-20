@@ -9,7 +9,7 @@
 <main id="game"><canvas id="scene"></canvas><canvas id="overlay"></canvas>
 <header class="panel">
 <div class="emblem"><svg viewBox="0 0 40 46"><path d="M2 3H38V25L20 43L2 25Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 7 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z" fill="currentColor"/></svg></div>
-<div><small>FRENTE DEL RÍO &nbsp; / &nbsp; 1944</small><h1>Operación Vado</h1></div>
+<div><small>FRENTE DEL RÍO &nbsp; · &nbsp; 1944</small><h1>Operación Vado</h1></div>
 <div class="divide"></div>
 <div class="mission"><small id="mission">CONTROLA LOS TRES PUENTES</small><div id="sectors"></div></div>
 </header>
@@ -17,13 +17,16 @@
 <div id="alert"></div>
 <div id="board" class="panel"><div class="row"><small>MAPA TÁCTICO</small><span>3,6 × 2,4 km</span></div><canvas id="map" width="540" height="360"></canvas></div>
 <section id="squads" class="panel"><div class="row"><small>PELOTONES</small><span>Doble clic para centrar</span></div><div id="groups"></div></section>
-<section id="commands" class="panel"><div class="row"><small id="selected"></small><span id="count"></span></div><div class="actions"><button id="center"><b>◎</b>Centrar <kbd>F</kbd></button><button id="stop"><b>■</b>Alto <kbd>S</kbd></button><button id="arty"><b>✥</b><span id="artyLabel">Artillería</span> <kbd>R</kbd></button></div></section>
-<div id="tip">Arrastra para seleccionar &nbsp; · &nbsp; Clic derecho para mover o atacar &nbsp; · &nbsp; Rueda para acercar &nbsp; · &nbsp; T para abrir el taller de arte</div>
+<section id="commands" class="panel"><div class="row"><small id="selected"></small><span id="count"></span></div><div class="actions"><button id="center"><b>◎</b>Centrar <kbd>F</kbd></button><button id="stop"><b>■</b>Alto <kbd>S</kbd></button><button id="dig" title="Ordenar a la infantería que cave una trinchera"><b>⚒</b> Cavar <kbd>G</kbd></button><button id="arty"><b>✥</b><span id="artyLabel">Artillería</span> <kbd>R</kbd></button></div></section>
+<div id="tip">Clic derecho para avanzar &nbsp; · &nbsp; G para atrincherarse &nbsp; · &nbsp; H para ver las órdenes</div>
 <div id="modal" hidden><article class="panel"><small>FRENTE DEL RÍO &nbsp; / &nbsp; OPERACIÓN VADO</small>
 <h2 id="title">Órdenes de misión</h2><p id="brief"></p>
 <div id="guide">
 <p>Envía <strong>infantería</strong> al círculo de cada bandera. Despeja a los defensores con tanques. Conserva los tres puentes durante <strong>65 segundos</strong>. Espera contraataques desde el este.</p>
 <p>Los bosques protegen a la infantería. Las casas bloquean el paso y el fuego directo. Tus unidades disparan automáticamente al detectar enemigos. La artillería también daña a tus tropas.</p>
+<p>Con <strong>G</strong> la infantería cava durante 8 segundos en terreno llano, fuera de caminos y puentes. Usa el lado de los sacos para protegerte del fuego frontal. Los disparos reducen el ritmo de avance y de tiro. Las escuadras ociosas buscan refugio. Con <strong>S</strong> mantienen la posición.</p>
+<p>Una cruz marca a un herido durante 38 segundos. Detén a la escuadra cerca de él. Un sanitario puede acudir desde 57 m y tarda 3 segundos en curarlo. Otros compañeros necesitan estar a menos de 32 m y tardan 6 segundos.</p>
+<p>Abre <strong>Mando</strong> con <strong>B</strong> para construir, pedir refuerzos y solicitar aviación. Construye a menos de 150 m de un ingeniero. Los depósitos reabastecen a las tropas y los camiones transportan combustible y munición. Pulsa <strong>I</strong> para ver al personal. El nombre del frente abre el selector de escenarios.</p>
 <dl>
 <dt>Clic o arrastrar · Mayús</dt><dd>Seleccionar · Añadir o quitar</dd>
 <dt>Clic derecho</dt><dd>Mover en formación o atacar</dd>

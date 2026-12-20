@@ -1,13 +1,21 @@
+import {front} from './theaters.js'
+import {enlist,injure,soldiers,aid} from './soldiers.js'
+import {operations,vehicles} from './operations.js'
+import {fieldOrders,seekCover} from './fieldcraft.js'
 import {sites,dist,dry,route,cover,sight,clamp,random} from './world.js'
 export function battle(report=()=>{},sound=()=>{}){
   const rand=random(172),units=[],effects=[],shells=[]
   const bases=sites.map(s=>({...s,progress:0,owned:false,wave:false,contested:false}))
   let scan=0
   const game={units,effects,bases,shells,time:0,held:0,cool:0,result:'',step,order,barrage}
-  function spawn(team,group,tank,x,z){
-    const max=team?(tank?185:90):(tank?260:105)
-    const unit={...dry({x,z}),team,group,tank,max,hp:max,visible:!team,id:units.length,
-      yaw:team?Math.PI+.22:(z<sites[group].z?.27:-.27),aim:team?Math.PI:.14,cd:rand(),path:[],speed:tank?29:20,range:tank?234:162,moving:false}
+  const updateField=fieldOrders(game,report)
+  const support=operations(game,spawn,hit,fx,report,sound)
+  function spawn(team,group,tank,x,z,kind=tank?(team?front.enemy:front.force)[group]:'infantry'){
+    const spec=vehicles[kind],truck=kind==='truck'
+    const max=tank?spec[1]:team?90:105
+    const unit={...dry({x,z}),team,group,tank,kind,truck,cargo:truck?100:0,fuel:100,ammo:truck?0:25,capacity:truck?0:25,max,hp:max,visible:!team,id:units.length,
+      stress:0,dig:0,yaw:team?Math.PI+.22:(z<sites[group].z?.27:-.27),aim:team?Math.PI:.14,cd:rand(),path:[],speed:tank?spec[2]:20,range:tank?spec[3]:162,moving:false}
+    if(!tank)enlist(unit)
     units.push(unit)
     return unit
   }
@@ -23,7 +31,7 @@ export function battle(report=()=>{},sound=()=>{}){
     group.filter(u=>u.hp>0).sort((a,b)=>Number(b.tank)-Number(a.tank)).forEach((u,i)=>{
       const count=Math.min(group.length,3)
       const x=p.x+(i%3-(Math.min(count,group.length-Math.floor(i/count)*count)-1)/2)*31,z=p.z+(Math.floor(i/count)-(Math.ceil(group.length/3)-1)/2)*33
-      u.path=route(u,{x,z});u.focus=focus;u.target=null;u.halt=false
+      u.dig=0;u.seeking=false;u.path=route(u,{x,z});u.focus=focus;u.target=null;u.halt=false
     })
   }
   function barrage(p){
@@ -35,10 +43,14 @@ export function battle(report=()=>{},sound=()=>{}){
   function fx(p,type,life,extra={}){
     effects.push({x:p.x,z:p.z,type,life,total:life,...extra})
   }
-  function hit(unit,hp){
+  function hit(unit,hp,from,victim){
     if(unit.hp<=0)return
+    if(unit.left!==undefined){game.damagePost(unit,hp);return}
     const defense=bases.some(b=>b.owned&&!unit.team&&dist(b,unit)<72)?.72:1
-    unit.hp=Math.max(0,unit.hp-hp*defense*(!unit.tank&&cover(unit)?.55:1))
+    if(unit.men){
+      injure(game,unit,hp*defense,from,report,victim)
+      if(unit.hp)seekCover(unit,from,game)
+    }else unit.hp=Math.max(0,unit.hp-hp*defense)
     if(!unit.hp){
       fx(unit,unit.tank?'wreck':'blast',unit.tank?12:1.1)
       if(unit.tank)sound('boom',unit)
@@ -60,49 +72,57 @@ export function battle(report=()=>{},sound=()=>{}){
         const score=d+(u.tank===v.tank?0:65)-(v===u.focus?500:0)
         if(score<best){best=score;u.target=v}
       }
+      if(u.team&&!u.target){
+        u.target=game.posts.find(b=>b.hp&&b.kind!=='mine'&&dist(b,u)<u.range&&sight(u,b))
+      }
       if(u.focus&&u.target!==u.focus&&!u.path.length&&u.focus.visible)u.path=route(u,u.focus)
     }
   }
   function step(dt){
     if(game.result)return
     game.time+=dt;game.cool=Math.max(0,game.cool-dt)
+    updateField(dt);support(dt);aid(game,dt,report)
     scan-=dt
     if(scan<=0){scan=.2;detect()}
     for(let i=effects.length-1;i>=0;i--)if((effects[i].life-=dt)<=0)effects.splice(i,1)
     for(let i=shells.length-1;i>=0;i--){
       const sh=shells[i]
       if((sh.delay-=dt)>0)continue
-      shells.splice(i,1);sound('boom',sh);fx(sh,'shell',1.7)
-      for(const u of units)if(dist(u,sh)<50)hit(u,84*(1-dist(u,sh)/50))
+      shells.splice(i,1);sound('boom',sh);fx(sh,sh.force===23?'blast':'shell',1.7)
+      const radius=sh.radius||50
+      for(const u of [...units,...game.posts])if(dist(u,sh)<radius)hit(u,(sh.force||84)*(1-dist(u,sh)/radius),sh)
     }
     for(const u of units){
       if(u.hp<=0)continue
-      u.cd-=dt
+      u.cd-=dt*(1-.53*u.stress)
       const t=u.target?.hp>0?u.target:null
-      u.moving=!!u.path.length&&!(t&&(u.team||u.focus===t))
+      u.moving=(!u.tank||u.fuel>0)&&!!u.path.length&&(u.seeking||!(t&&(u.team||u.focus===t)))
       if(u.moving){
-        const p=u.path[0],d=dist(u,p),v=u.speed*dt*(cover(u)?.72:1)
+        const p=u.path[0],d=dist(u,p),v=u.speed*dt*(u.slow?.33:1)*(1-.35*u.stress)*(cover(u)?.72:1)
         u.yaw=Math.atan2(p.z-u.z,p.x-u.x)
-        if(d<=v){u.x=p.x;u.z=p.z;u.path.shift()}
+        if(d<=v){u.x=p.x;u.z=p.z;u.path.shift();if(!u.path.length)u.seeking=false}
         else{u.x+=v*Math.cos(u.yaw);u.z+=v*Math.sin(u.yaw)}
+        if(u.tank)u.fuel=Math.max(0,u.fuel-Math.min(v,d)*.028)
         if(u.tank&&rand()<dt*7)fx({x:u.x-10*Math.cos(u.yaw),z:u.z-10*Math.sin(u.yaw)},'dust',1.7)
       }
       const a=t?Math.atan2(t.z-u.z,t.x-u.x):u.yaw
       const da=Math.atan2(Math.sin(a-u.aim),Math.cos(a-u.aim))
       u.aim+=clamp(da,-dt*3,dt*3)
-      if(t&&u.cd<=0&&Math.abs(da)<.16){
-        u.cd=u.tank?2.65+rand()*.45:.72+rand()*.3
-        const damage=u.tank?(t.tank?43:36):(t.tank?4:13)
-        hit(t,damage*(.85+rand()*.3)*(u.moving?.79:1))
-        const r=u.tank?17:3
-        fx({x:u.x+r*Math.cos(u.aim),z:u.z+r*Math.sin(u.aim)},'shot',.15,{tx:t.x,tz:t.z,tank:u.tank})
-        if(u.tank)fx(t,'blast',.85)
-        sound(u.tank?'boom':'shot',u)
+      if(u.men){
+        soldiers(u,dt,game,hit,fx,sound)
+        continue
+      }
+      if(t&&u.ammo>0&&u.cd<=0&&Math.abs(da)<.16){
+        const spec=vehicles[u.kind]
+        u.cd=spec[5]+rand()*.35;u.ammo--
+        hit(t,(t.tank?spec[4]:36)*(.85+rand()*.3)*(u.moving?.79:1),u)
+        fx({x:u.x+10*Math.cos(u.aim),z:u.z+10*Math.sin(u.aim)},'shot',.15,{tx:t.x,tz:t.z,tank:true})
+        fx(t,'blast',.85);sound('boom',u)
       }
     }
     const alive=units.filter(u=>u.hp>0)
     for(const b of bases){
-      const here=alive.filter(u=>dist(u,b)<72)
+      const here=alive.filter(u=>u.men?u.men.some(p=>p.hp>0&&dist(p,b)<72):dist(u,b)<72)
       const allies=here.some(u=>!u.team&&!u.tank),enemy=here.some(u=>u.team)
       b.contested=allies&&enemy
       b.progress=clamp(b.progress+dt*(allies&&!enemy?.16:enemy&&!allies?-.085:0),0,1)

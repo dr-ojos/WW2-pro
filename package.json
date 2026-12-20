@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --legal-comments=eof --loader:.jpg=dataurl --loader:.png=dataurl --loader:.bin=binary --outfile=frente.js",
-    "test": "node test.mjs",
+    "test": "node test-field.mjs && node test-operations.mjs && node test-fronts.mjs && node test.mjs",
+    "test:field": "node check-field.mjs",
+    "test:command": "node check-command.mjs",
+    "test:houses": "node check-houses.mjs",
     "test:art": "node check-art.mjs",
     "portable": "npm run build && node tools/portable.mjs",
     "figures": "esbuild tools/figures.js --bundle --format=esm --platform=node --outfile=node_modules/.cache/figures.mjs && node node_modules/.cache/figures.mjs"

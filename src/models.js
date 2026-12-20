@@ -1,3 +1,5 @@
+import {metre} from './scale.js'
+import {chassis} from './reinforcements.js'
 import {squad} from './infantry.js'
 import {vehicle} from './armor.js'
 import * as T from 'three'
@@ -107,8 +109,9 @@ export function model(scene,u){
   let march
   if(u.tank){
     const proxy=new T.Group()
+    proxy.scale.setScalar(metre/4.15)
     proxy.add(build(u.team,'hull'),build(u.team,'turret'))
-    root.add(vehicle(u.team),proxy)
+    root.add(['sherman','panzer'].includes(u.kind)?vehicle(u.team):chassis(u.kind),proxy)
   }else march=squad(root,u)
   return (time,k)=>{
     root.visible=u.visible&&(u.hp>0||u.tank)
@@ -116,18 +119,18 @@ export function model(scene,u){
     root.position.set(u.x,onBridge(u.x,u.z)?1.1:altitude(u.x,u.z),u.z)
     if(u.tank){
       const [full,proxy]=root.children
-      full.visible=k>=1.12
+      full.visible=k>=1.12||u.truck
       proxy.visible=!full.visible
       proxy.children[0].rotation.y=-u.yaw
       proxy.children[1].rotation.y=-u.aim
-      full.rotation.y=Math.PI/2-u.yaw
+      full.rotation.y=Math.PI/2-(u.kind==='stug'&&u.target?u.aim:u.yaw)
       root.children[0].children[1].rotation.y=u.yaw-u.aim
       if(!u.hp){
         if(!root.userData.burned){
           root.userData.burned=true
           root.traverse(o=>{if(o.isMesh)o.material=charred})
         }
-        full.children[1].rotation.x=.23;root.position.y-=1.4
+        full.children[1].rotation.x=.23;root.position.y-=.86
       }
     }else march(time,k)
   }
