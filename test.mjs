@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import {chromium} from 'playwright-core'
 import {battle} from './src/battle.js'
 import assert from 'node:assert/strict'
@@ -16,7 +17,7 @@ const p=await browser.newPage({viewport:{width:1440,height:900}})
 const errors=[]
 p.on('pageerror',e=>{console.log(e);errors.push(e.message)})
 p.on('console',m=>{if(m.type()!=='warning') console.log(m.text().slice(0,1700));if(m.type()==='error')errors.push(m.text())})
-await p.goto(new URL('./index.html',import.meta.url).href)
+await p.goto(new URL('./index.html',import.meta.url).href,{timeout:120000})
 await p.waitForTimeout(2000)
 const shot=async name=>{await p.waitForTimeout(550);await p.screenshot({path:name+'.jpg',quality:93});console.log(name)}
 await shot('inicio')
@@ -30,10 +31,18 @@ await p.locator("#export").click()
 const file=await (await download).path()
 await p.locator("#choose").setInputFiles(file)
 await p.waitForFunction(()=>document.getElementById("feedback").textContent==="Diseño cargado.")
+const design=JSON.parse(await readFile(file,'utf8'))
+assert(!('fog' in design))
+const legacy={...design,fog:1.6,ambient:1.23}
+await p.locator('#choose').setInputFiles({
+  name:'anterior.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(legacy))
+})
+await p.waitForFunction(()=>document.querySelector('#art-ambient').value==='1.23')
 await p.locator("#showDE").click()
 await p.locator("#looks").selectOption({label:"Bosque húmedo"})
 await shot("panzer")
 await p.locator("#showMap").click()
+assert.equal(await p.locator('#art-fog').count(),0)
 await shot("paisaje")
 await p.locator("#variant").fill("Prueba")
 await p.locator("#store").click()
