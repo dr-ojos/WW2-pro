@@ -1,0 +1,19 @@
+{
+  "name": "frente-del-rio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --legal-comments=eof --loader:.jpg=dataurl --loader:.png=dataurl --loader:.bin=binary --outfile=frente.js",
+    "test": "node test.mjs",
+    "test:art": "node check-art.mjs",
+    "portable": "npm run build && node tools/portable.mjs",
+    "figures": "esbuild tools/figures.js --bundle --format=esm --platform=node --outfile=node_modules/.cache/figures.mjs && node node_modules/.cache/figures.mjs"
+  },
+  "dependencies": {
+    "three": "^0.186.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.3",
+    "playwright-core": "1.61.1"
+  }
+}

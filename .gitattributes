@@ -1,0 +1,5 @@
+/frente.js binary linguist-generated=true
+/vendor/** linguist-vendored=true
+*.bin binary
+*.png binary
+*.jpg binary

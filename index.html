@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frente del Río · Operación Vado</title>
+<link href="style.css" rel="stylesheet">
+</head>
+<body>
+<main id="game"><canvas id="scene"></canvas><canvas id="overlay"></canvas>
+<header class="panel">
+<div class="emblem"><svg viewBox="0 0 40 46"><path d="M2 3H38V25L20 43L2 25Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 7 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z" fill="currentColor"/></svg></div>
+<div><small>FRENTE DEL RÍO &nbsp; / &nbsp; 1944</small><h1>Operación Vado</h1></div>
+<div class="divide"></div>
+<div class="mission"><small id="mission">CONTROLA LOS TRES PUENTES</small><div id="sectors"></div></div>
+</header>
+<div class="panel time"><span id="clock">00:00</span><button id="pause" title="Pausa táctica [Espacio]">Ⅱ</button><button id="speed" title="Velocidad de juego">1×</button><button id="sound" title="Activar o silenciar sonido [M]">♫</button><button id="studio" title="Taller de arte [T]">✎</button><button id="help" title="Instrucciones y reinicio [H]">?</button></div>
+<div id="alert"></div>
+<div id="board" class="panel"><div class="row"><small>MAPA TÁCTICO</small><span>3,6 × 2,4 km</span></div><canvas id="map" width="540" height="360"></canvas></div>
+<section id="squads" class="panel"><div class="row"><small>PELOTONES</small><span>Doble clic para centrar</span></div><div id="groups"></div></section>
+<section id="commands" class="panel"><div class="row"><small id="selected"></small><span id="count"></span></div><div class="actions"><button id="center"><b>◎</b>Centrar <kbd>F</kbd></button><button id="stop"><b>■</b>Alto <kbd>S</kbd></button><button id="arty"><b>✥</b><span id="artyLabel">Artillería</span> <kbd>R</kbd></button></div></section>
+<div id="tip">Arrastra para seleccionar &nbsp; · &nbsp; Clic derecho para mover o atacar &nbsp; · &nbsp; Rueda para acercar &nbsp; · &nbsp; T para abrir el taller de arte</div>
+<div id="modal" hidden><article class="panel"><small>FRENTE DEL RÍO &nbsp; / &nbsp; OPERACIÓN VADO</small>
+<h2 id="title">Órdenes de misión</h2><p id="brief"></p>
+<div id="guide">
+<p>Envía <strong>infantería</strong> al círculo de cada bandera. Despeja a los defensores con tanques. Conserva los tres puentes durante <strong>65 segundos</strong>. Espera contraataques desde el este.</p>
+<p>Los bosques protegen a la infantería. Las casas bloquean el paso y el fuego directo. Tus unidades disparan automáticamente al detectar enemigos. La artillería también daña a tus tropas.</p>
+<dl>
+<dt>Clic o arrastrar · Mayús</dt><dd>Seleccionar · Añadir o quitar</dd>
+<dt>Clic derecho</dt><dd>Mover en formación o atacar</dd>
+<dt>1 / 2 / 3 · F · A</dt><dd>Pelotón · Centrar · Seleccionar todos</dd>
+<dt>Flechas · Botón central</dt><dd>Desplazar la cámara</dd>
+<dt>Minimapa · Rueda</dt><dd>Saltar al sector · Zoom</dd>
+<dt>R · Clic izquierdo</dt><dd>Apuntar y disparar artillería</dd>
+<dt>T</dt><dd>Taller de arte y materiales</dd><dt>S · Esc · Espacio</dt><dd>Alto · Cancelar · Pausa táctica</dd>
+</dl></div><div class="foot"><button id="resume">Continuar</button><button id="reset">Reiniciar misión</button></div></article></div>
+</main>
+<script src="frente.js"></script>
+</body></html>
