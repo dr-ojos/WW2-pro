@@ -33,10 +33,10 @@ export interface HelmetOptions {
 }
 
 // ---- shell parameters (outer surface, metres) ----
-const A = 0.0958; // dome half-width (X) at the skirt junction
+const A = 0.098; // dome half-width (X) at the skirt junction
 const BF = 0.1125; // dome half-length to the front
 const BR = 0.1185; // dome half-length to the rear
-const HC = 0.131; // crown height above the band plane
+const HC = 0.119; // crown height above the band plane
 const T = 0.0016; // shell wall thickness (drawn slightly heavier than the 1.1 mm steel)
 const RR = 0.0024; // rolled-edge bead radius
 const DOME_V = 0.62; // parameter split: dome [0, DOME_V], skirt [DOME_V, 1]
@@ -46,20 +46,20 @@ const deg = (d: number) => (d * Math.PI) / 180;
 /** Junction height of dome and skirt. */
 function yJ(th: number) {
   const c = Math.cos(th);
-  return 0.004 + 0.015 * Math.pow(Math.max(0, c), 1.5);
+  return 0.004 + 0.006 * Math.pow(Math.max(0, c), 1.5);
 }
 /** Rim (bottom edge) height. th in [0, 2pi); symmetric. */
 function yR(th: number) {
   const a = Math.abs(((th + Math.PI) % (2 * Math.PI)) - Math.PI); // 0 front .. pi rear
   const d = (a * 180) / Math.PI;
-  return -0.014 - 0.035 * sstep(40, 98, d) - 0.012 * sstep(98, 180, d);
+  return -0.012 - 0.045 * sstep(43, 86, d) - 0.014 * sstep(66, 173, d);
 }
 /** Skirt flare at the rim (outward from the dome base). */
 function flare(th: number) {
   const a = Math.abs(((th + Math.PI) % (2 * Math.PI)) - Math.PI);
   const d = (a * 180) / Math.PI;
   // visor, side and neck guard flare
-  return 0.033 - 0.007 * sstep(25, 80, d) + 0.018 * sstep(100, 175, d);
+  return 0.028 - 0.014 * sstep(32, 78, d) + 0.007 * sstep(98, 170, d);
 }
 /** Elliptical dome base radius in direction th. */
 function baseR(th: number) {
@@ -75,13 +75,13 @@ export function shellPoint(th: number, v: number): THREE.Vector3 {
   const yj = yJ(th);
   if (v <= DOME_V) {
     const phi = (v / DOME_V) * (Math.PI / 2);
-    const rho = Math.pow(Math.sin(phi), 0.82);
-    const y = yj + (HC - yj) * Math.pow(Math.cos(phi), 1.08);
+    const rho = Math.pow(Math.sin(phi), 0.76);
+    const y = yj + (HC - yj) * Math.pow(Math.cos(phi), 0.94);
     return new THREE.Vector3(dir.x * R * rho, y, dir.y * R * rho - 0.003 * rho);
   }
   const w = (v - DOME_V) / (1 - DOME_V);
-  const o = flare(th) * Math.pow(w, 2.0);
-  const y = yj + (yR(th) - yj) * (1 - Math.pow(1 - w, 1.15));
+  const o = flare(th) * Math.pow(w, 1.49 + 1.55 * sstep(0, 0.9, Math.cos(th)));
+  const y = yj + (yR(th) - yj) * (1 - Math.pow(1 - w, 1.04));
   const r = R + o;
   return new THREE.Vector3(dir.x * r, y, dir.y * r - 0.003);
 }
@@ -91,7 +91,7 @@ function shellNormal(th: number, v: number): THREE.Vector3 {
   const a = shellPoint(th + e, v).sub(shellPoint(th - e, v));
   const vv = Math.min(0.999, Math.max(0.002, v));
   const b = shellPoint(th, vv + e).sub(shellPoint(th, vv - e));
-  return a.cross(b).normalize().multiplyScalar(1); // outward (checked: a is CCW seen from top)
+  return b.cross(a).normalize(); // v goes from crown to rim
 }
 
 /** Rotation (deg about +X) at which the helmet naturally rests on a flat surface, and its floor height. */
@@ -117,7 +117,7 @@ export function helmetRestPose(): { tiltDeg: number; floorY: number } {
 
 export function buildM40Helmet(opts: HelmetOptions = {}): GearPiece {
   const hi = opts.detail !== 'low';
-  const NU = hi ? 64 : 48;
+  const NU = hi ? 96 : 72;
   const ND = hi ? 14 : 10;
   const NS = hi ? 10 : 7;
   const NV = ND + NS;
@@ -161,8 +161,8 @@ export function buildM40Helmet(opts: HelmetOptions = {}): GearPiece {
   const hw = P.hardware();
   const dark = P.blackPaint();
   for (const sx of [1, -1]) {
-    const th = sx * deg(83);
-    const v = DOME_V * 0.78;
+    const th = sx * deg(88);
+    const v = DOME_V * 0.81;
     const p = shellPoint(th, v), n = shellNormal(th, v);
     const boss = G.lathe([[0.0022, 0.0021], [0.0036, 0.0024], [0.0052, 0.0017], [0.0068, 0.0004], [0.0075, -0.0008]], 28, 60);
     parts.push(part(placeAlong(boss, p, n), paint));
@@ -170,10 +170,10 @@ export function buildM40Helmet(opts: HelmetOptions = {}): GearPiece {
   }
 
   // --- liner split-pin heads (3): left, right, rear, on the skirt just below the junction ---
-  for (const th of [deg(96), deg(-96), Math.PI]) {
-    const v = DOME_V + 0.08;
+  for (const th of [deg(57), deg(-57), Math.PI]) {
+    const v = DOME_V - 0.019;
     const p = shellPoint(th, v), n = shellNormal(th, v);
-    parts.push(part(placeAlong(domeHead(0.0046, 0.0022, 18), p.clone().addScaledVector(n, -0.0003), n), paint));
+    parts.push(part(placeAlong(domeHead(0.006, 0.003, 18), p.clone().addScaledVector(n, -0.0003), n), paint));
   }
 
   // --- M31 liner: aluminium band, leather sweatband, nine fingers, drawstring ---
@@ -191,7 +191,7 @@ export function buildM40Helmet(opts: HelmetOptions = {}): GearPiece {
   const alu = P.alu();
   parts.push(part(sheet(bandPts, bandN, 0.0105, 0.0012, { closed: true, across: 2, samples: NB * 2 }), alu));
   // spacer bosses between band and shell at the three pins
-  for (const th of [deg(96), deg(-96), Math.PI]) {
+  for (const th of [deg(57), deg(-57), Math.PI]) {
     const R0 = baseR(th) - T - bandInset;
     const d = new THREE.Vector3(Math.sin(th), 0, Math.cos(th));
     const a = d.clone().multiplyScalar(R0 + 0.0005).setY(0.001);
@@ -201,7 +201,7 @@ export function buildM40Helmet(opts: HelmetOptions = {}): GearPiece {
   }
   const leather = P.brownLeather();
   // head ellipsoid the liner leather conforms to
-  const HA = 0.0775 + 0.0035, HB = 0.0975 + 0.0035, HH = 0.12 + 0.0035;
+  const HA = 0.0775 + 0.0035, HB = 0.0975 + 0.0035, HH = 0.104;
   const headPt = (th: number, phi: number) =>
     new THREE.Vector3(Math.sin(th) * HA * Math.sin(phi), HH * Math.cos(phi), Math.cos(th) * HB * Math.sin(phi) - 0.003);
   // sweatband: from the band's lower edge rising inwards to the head

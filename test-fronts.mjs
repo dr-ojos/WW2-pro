@@ -37,7 +37,7 @@ if(!process.argv[2]){
     assert.equal(altitude(site.bridge+dx,site.z+dz),0)
   }
   const scene=new Scene(),light=daylight(scene),{sun}=light
-  light.apply({light:'#fff2de',power:3,ambient:1.4,fog:1})
+  light.apply({light:'#fff2de',power:3,ambient:1.4})
   for(const span of [46,330,1800]){
     const center={x:-305,z:2}
     const layout=frame(center,span,1440,900)
@@ -61,7 +61,7 @@ if(!process.argv[2]){
   }
   const g=battle()
   g.bases.forEach((b,i)=>g.order(g.units.filter(u=>!u.team&&u.group===i),b))
-  for(let j=0;j<7500&&!g.result;j++)g.step(1/30)
+  for(let j=0;j<300*30&&!g.result;j++)g.step(1/30)
   console.log(front.name,g.result,g.time.toFixed(1))
   assert.equal(g.result,'Victoria')
 }

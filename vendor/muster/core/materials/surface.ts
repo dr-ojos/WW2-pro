@@ -199,6 +199,9 @@ float srfFine = srfNoise(vSrfPos * uSrfVarScale * 7.3 + 5.0);
 }
 #endif
 diffuseColor.rgb *= mix(1.0 - uSrfColorVar, 1.0 + uSrfColorVar, srfVarN) * mix(0.97, 1.03, srfFine);
+`;
+
+const FRAG_WEATHER = /* glsl */ `
 // cavity darkening
 #ifdef SRF_CAMO
   float grit = srfFbm(vSrfPos * 24.0) * .52 + srfNoise(vSrfPos * 110.0) * .48;
@@ -270,7 +273,7 @@ const FRAG_NORMAL = /* glsl */ `
 let materialSerial = 0;
 
 /** Create a surface material. Returns MeshPhysicalMaterial if physical extras are used. */
-export function surface(p: SurfaceParams): THREE.MeshStandardMaterial {
+export function surface(p: SurfaceParams, weather = FRAG_WEATHER): THREE.MeshStandardMaterial {
   const physical = p.sheen !== undefined || p.clearcoat !== undefined;
   const common: THREE.MeshStandardMaterialParameters = {
     color: new THREE.Color(p.color),
@@ -339,7 +342,7 @@ export function surface(p: SurfaceParams): THREE.MeshStandardMaterial {
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_MAIN);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR + weather)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAG_ROUGH)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FRAG_METAL)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL);

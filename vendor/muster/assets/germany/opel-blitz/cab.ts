@@ -231,14 +231,14 @@ function interior(): { body: THREE.BufferGeometry[]; black: THREE.BufferGeometry
   // toe board (sloped) across the width
   body.push(slab(rect(-CX + t, 0, CX - t, 0.2), 0.004, [0, fy, 1.56], [1, 0, 0], [0, 0.15, 0.14]));
   // seat box over the fuel tank
-  body.push(frontSlab(rect(-CX + t, fy, CX - t, 1.27), 0.004, 1.0));
-  body.push(flatSlab(rect(-CX + t, D.zCabBack + t, CX - t, 1.0), 0.004, 1.27));
+  body.push(frontSlab(rect(-CX + t, fy, CX - t, 1.0), 0.004, 1.0));
+  body.push(flatSlab(rect(-CX + t, D.zCabBack + t, CX - t, 1.0), 0.004, 1.0));
   // bench seat: cushion and backrest in pleated leatherette
   const cushion = G.rbox(1.72, 0.12, 0.42, 0.05, 3);
-  seat.push(xf(cushion, [0, 1.33, 0.8], [-4, 0, 0]));
-  for (let i = -3; i <= 3; i++) seat.push(xf(G.rbox(0.012, 0.012, 0.4, 0.005, 1), [i * 0.22, 1.393, 0.8], [-4, 0, 0]));
-  seat.push(xf(G.rbox(1.72, 0.48, 0.11, 0.045, 3), [0, 1.64, 0.595], [-12, 0, 0]));
-  for (let i = -3; i <= 3; i++) seat.push(xf(G.rbox(0.012, 0.44, 0.012, 0.005, 1), [i * 0.22, 1.64, 0.653], [-12, 0, 0]));
+  seat.push(xf(cushion, [0, 1.06, 0.8], [-4, 0, 0]));
+  for (let i = -3; i <= 3; i++) seat.push(xf(G.rbox(0.012, 0.012, 0.4, 0.005, 1), [i * 0.22, 1.123, 0.8], [-4, 0, 0]));
+  seat.push(xf(G.rbox(1.72, 0.48, 0.11, 0.045, 3), [0, 1.37, 0.595], [-12, 0, 0]));
+  for (let i = -3; i <= 3; i++) seat.push(xf(G.rbox(0.012, 0.44, 0.012, 0.005, 1), [i * 0.22, 1.37, 0.653], [-12, 0, 0]));
   // dashboard (painted), instrument panel (black) with gauges
   const dz = D.zWs - 0.012;
   body.push(frontSlab(rect(-CX + t, 1.36, CX - t, D.belt - t), 0.004, dz));

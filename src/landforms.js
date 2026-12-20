@@ -2,6 +2,18 @@ import {SimplexNoise} from 'three/addons/math/SimplexNoise.js'
 
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
 
+// Broad hollows and heaps of displaced soil go into the shared height grid.
+// Cut before grading so tracks, suspension and the picking ray agree.
+export function roadDamage(random){
+  const soil=new SimplexNoise({random})
+  return (x,z,edge)=>{
+    if(edge>=3)return 0
+    const hollow=ease(.41+.88*soil.noise(x/23,z/23)+.36*soil.noise(x/11,z/11))
+    const heap=.28*soil.noise(x/9,z/9)
+    return ease((3-edge)/5)*(.21+heap-.91*hollow)
+  }
+}
+
 // Distort the drainage lines on two scales. A single broad regional mask
 // lets outcrops and gullies die out into stretches of open, quiet ground.
 export function landforms(random,region){

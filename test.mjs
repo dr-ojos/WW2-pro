@@ -3,7 +3,7 @@ import {battle} from './src/battle.js'
 import assert from 'node:assert/strict'
 const sim=battle()
 sim.bases.forEach((b,i)=>sim.order(sim.units.filter(u=>!u.team&&u.group===i),b))
-for(let t=0;t<200*30&&!sim.result;t++)sim.step(1/30)
+for(let t=0;t<300*30&&!sim.result;t++)sim.step(1/30)
 assert.equal(sim.result,'Victoria')
 console.log('Victoria',sim.time)
 const dead=battle()

@@ -1,147 +1,151 @@
+import {houseFires,vehicleFires} from './flames.js'
+import {plume} from './exhaust.js'
+import {discharge} from './muzzle.js'
 import * as T from 'three'
-import {altitude,clamp,onBridge,random,river} from './world.js'
-
-// Fragment density for smoke, embers and impact marks. The same texture is reused
-// for every puff, with a different rotation and an independent ballistic path.
-function noiseMap(crater){
-  const n=192,bytes=new Uint8Array(n*n*4),r=random(925)
-  const maps=[4,9,18,39,89,165].map(m=>({m,data:Array.from({length:m*m},r)}))
-  function cloud(x,y){
-    let sum=0
-    for(const [i,{m,data}] of maps.entries()){
-      const X=x*(m-1),Y=y*(m-1),a=Math.floor(X),b=Math.floor(Y)
-      const f=X-a,h=Y-b
-      const s=f*f*(3-2*f),t=h*h*(3-2*h),k=a+b*m
-      sum+=((data[k]*(1-s)+data[k+1]*s)*(1-t)+(data[k+m]*(1-s)+data[k+m+1]*s)*t-.5)*Math.pow(.66,i)
-    }
-    return sum
-  }
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const i=(y*n+x)*4,u=x/n,v=y/n,c=cloud(u,v),d=Math.hypot(u-.5,v-.5)*2
-    const rim=Math.exp(-Math.pow((d+c*.2-.56)*7,2))
-    const value=crater?.022+rim*(.105+.125*c)+.04*c:.57+.42*c+.22*(1-v)
-    for(let j=0;j<3;j++)bytes[i+j]=255*clamp(value*(crater?[1,.69,.4][j]:1),0,1)
-    bytes[i+3]=255*clamp((1-d)*1.35+c*.71,0,1)*clamp((1-d)*6,0,1)
-  }
-  const tex=new T.DataTexture(bytes,n,n)
-  tex.minFilter=T.LinearMipMapLinearFilter;tex.magFilter=T.LinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true
-  return tex
-}
+import {surface,clamp,onBridge,random} from './world.js'
+import {impactGround,inWater} from './impact-ground.js'
+import {blastPlumes} from './blast-plumes.js'
 
 export function destruction(scene,landscape){
-  const smoke=noiseMap(false),char=noiseMap(true)
-  const events=[],seen=new WeakSet(),scars=[]
-  const bit=new T.InstancedMesh(new T.DodecahedronGeometry(.5),new T.MeshStandardMaterial({roughness:.94}),1400)
-  const spark=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial({color:0xffbd49}),940)
+  const ground=impactGround(scene,landscape.clock.ground,refitDebris)
+  const {burst,smoke,fire,flush}=blastPlumes(scene)
+  const events=[],seen=new WeakSet()
   const matrix=new T.Object3D(),color=new T.Color()
-  const cloud=[],flames=[]
-  for(const m of [bit,spark]){m.frustumCulled=false;m.count=0;scene.add(m)}
-  bit.castShadow=true
   const light=new T.PointLight(0xff9835,0,85,1.56)
   scene.add(light)
-  const decal=new T.MeshBasicMaterial({opacity:.78,map:char,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2})
-  function mark(x,z,r){
-    const g=new T.PlaneGeometry(2*r,2*r,12,12).rotateX(-Math.PI/2).rotateY(x*z)
-    const p=g.attributes.position
-    for(let i=0;i<p.count;i++){
-      const xx=x+p.getX(i),zz=z+p.getZ(i)
-      p.setY(i,onBridge(xx,zz)?1.17:altitude(xx,zz)+.21)
+  const rough=new T.MeshStandardMaterial({roughness:.97})
+  function batch(geo,mat,n){
+    const m=new T.InstancedMesh(geo,mat,n)
+    m.count=0;m.frustumCulled=false
+    m.castShadow=m.receiveShadow=mat===rough
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(m)
+    return m
+  }
+  const rock=batch(new T.DodecahedronGeometry(.5),rough,1900)
+  const shard=batch(new T.BoxGeometry(),rough,1100)
+  // Flying and settled fragments share geometry. Batch the latter separately
+  // so a quiet battlefield does not upload thousands of matrices per frame.
+  const rested=[rock,shard].map(m=>batch(m.geometry,rough,4200))
+  // A later hit (or retirement of an old crater) changes the floor under
+  // existing rubble. Preserve each piece's orientation and burial depth.
+  function refitDebris(x,z,reach){
+    for(const m of rested){
+      const a=m.instanceMatrix.array
+      let moved=false
+      for(let i=0;i<m.count*16;i+=16){
+        const px=a[i+12],pz=a[i+14]
+        if((px-x)**2+(pz-z)**2>reach*reach)continue
+        a[i+13]=ground.height(px,pz)+Math.hypot(a[i+4],a[i+5],a[i+6])*.31
+        moved=true
+      }
+      if(moved)m.instanceMatrix.needsUpdate=true
     }
-    const m=new T.Mesh(g,decal)
-    m.position.set(x,0,z);m.renderOrder=1;scene.add(m);scars.push(m)
-    if(scars.length>140){const old=scars.shift();scene.remove(old);old.geometry.dispose()}
+  }
+  function fragment(mesh,x,y,z,w,h,d,rx,ry,rz,col){
+    const limit=mesh.instanceMatrix.count
+    if(mesh.count>=limit&&mesh.userData.cursor===undefined)return
+    const i=mesh.count<limit?mesh.count++:mesh.userData.cursor++%limit
+    matrix.position.set(x,y,z);matrix.scale.set(w,h,d);matrix.rotation.set(rx,ry,rz);matrix.updateMatrix()
+    if(col!==undefined)mesh.setColorAt(i,color.set(col))
+    mesh.setMatrixAt(i,matrix.matrix)
+  }
+  for(const m of rested)m.userData.cursor=0
+  function scatter(e,radius){
+    const r=random(e.seed+113)
+    const n=e.collapse?94:e.water?44:e.shell?94:e.burning?58:27
+    e.bits=[]
+    for(let j=0;j<n;j++){
+      const angle=r()*Math.PI*2
+      const end=radius*((j%8===0?.13:.48)+r()**2*(e.collapse?1.52:1.22))
+      const x=e.x+Math.cos(angle)*end,z=e.z+Math.sin(angle)*end
+      const split=!e.water&&(e.collapse||e.deck||e.burning)&&r()<(e.collapse?.79:.59)
+      const width=(.29+r()**2*(e.water?.92:2.08))*e.size
+      const beam=split&&e.collapse&&j%4===0
+      const tint=e.water?0xc7dde3:beam?0x63432e:split?
+        (e.burning&&!e.collapse?0x393737:e.deck?0x56514a:[0x95543c,0x72665a,0x45362e][j%3]):
+        [0x423128,0x695140,0x271f1a,0x4f443a,0x342820][j%5]
+      const duration=.39+r()*.91+end*.009
+      e.bits.push({x,z,split,width,height:width*(.33+r()*.55),length:width*(beam?4.6:.69+r()*1.23),
+        angle,roll:r()*.82-.41,duration,tint,land:!e.water&&!inWater(x,z)&&onBridge(x,z)===e.deck})
+    }
+  }
+  function debris(e,t,visible){
+    if(!e.bits)return
+    let airborne=false
+    for(const b of e.bits){
+      if(b.done)continue
+      const u=clamp(t/b.duration,0,1),settled=u===1
+      if(settled)b.done=true
+      else airborne=true
+      if(settled?!b.land:!visible)continue
+      const f=u<.84?u*1.14:.9576+.265*(u-.84)
+      const x=e.x+(b.x-e.x)*f,z=e.z+(b.z-e.z)*f
+      const arc=u<.84?27*b.duration*b.duration*u*(.84-u):18*(u-.84)*(1-u)
+      const y0=e.y+(e.collapse?8:0)
+      const y1=b.land?ground.height(b.x,b.z)+b.height*.31:0
+      const y=y0+(y1-y0)*Math.min(1,u/.84)+arc
+      const spin=(1-u)*b.duration*8
+      const m=settled?rested[+b.split]:b.split?shard:rock
+      fragment(m,x,y,z,b.width,b.height,b.length,spin+b.roll,b.angle+spin*.7,spin*1.5,b.tint)
+      if(settled){
+        m.instanceMatrix.needsUpdate=true
+        m.instanceColor.needsUpdate=true
+      }
+    }
+    if(!airborne)e.bits=null
   }
   function spawn(e,time){
     const {x,z,type}=e
-    const water=!onBridge(x,z)&&Math.abs(x-river(z))<42
-    const force=type==='wreck'?81:type==='shell'?104:type==='blast'?27:0
-    const y=onBridge(x,z)?1.2:altitude(x,z)
-    const when=time-(e.total-e.life)
-    const burning=type==='wreck',small=type==='dust'
-    const seed=Math.floor((x*431+z*13+time*509))
-    if(force&&!water){
-      const event={x,z,force,when}
-      landscape.grove.impact(event)
-      const hit=landscape.village.impact(event)
-      if(hit)events.push({x:hit.x,y:hit.root.position.y,z:hit.z,when,seed:seed+937,life:13,burning:true,collapse:true,size:1.4})
-      mark(x,z,force*.126+3)
-    }
-    events.push({x,y:y+(burning?6:1.2),z,when,seed,water,burning,small,life:small?1.6:burning?17:water?2.4:type==='shell'?6:3,size:small?.28:type==='blast'?.6:1})
-  }
-  let clouds=0,fires=0
-  function puff(pool,x,y,z,w,h,opacity,tint,rot){
-    if(opacity<.015)return
-    const fire=pool===flames,i=fire?fires++:clouds++
-    let o=pool[i]
-    if(!o){
-      o=new T.Sprite(new T.SpriteMaterial({map:smoke,depthWrite:false,transparent:true,
-        blending:fire?T.AdditiveBlending:T.NormalBlending}))
-      o.renderOrder=fire?4:3;pool.push(o);scene.add(o)
-    }
-    o.visible=true;o.position.set(x,y,z);o.scale.set(w,h,1)
-    o.material.color.set(tint);o.material.rotation=rot;o.material.opacity=opacity
-  }
-  function fragment(mesh,x,y,z,w,h,d,rx,ry,rz,col){
-    if(mesh.count>=mesh.instanceMatrix.count)return
-    matrix.position.set(x,y,z);matrix.scale.set(w,h,d);matrix.rotation.set(rx,ry,rz);matrix.updateMatrix()
-    if(col)mesh.setColorAt(mesh.count,color.set(col))
-    mesh.setMatrixAt(mesh.count++,matrix.matrix)
-  }
-  function render(e,t){
-    const {x,y,z,size:s,water,burning,small,collapse}=e
-    const r=random(e.seed)
-    const end=Math.min(1,(e.life-t)/1.3)
-    if(small){
-      puff(cloud,x+t*2,y+t*2,z,6+t*7,4+t*5,.45*end,0xbda071,e.seed+t)
-      return
-    }
-    const peak=burning?1.3:.78
-    if(t<peak&&!water){
-      const l=1-t/peak,R=s*(11+Math.sqrt(t)*30)
-      puff(flames,x,y+5+t*13,z,R,R,l*1.4,0xff881a,1+t)
-      puff(flames,x,y+6+t*13,z,R*.64,R*.75,l*1.6,0xffd26b,.8-t)
-      if(l*2200>light.intensity){light.position.set(x,y+10,z);light.intensity=l*2200}
-    }
-    if(t<2.8){
-      const count=collapse?86:water?18:34
-      for(let j=0;j<count;j++){
-        const a=r()*6.28,v=(8+r()*24)*s,vy=(12+r()*32)*s,len=r()+.3
-        const dx=Math.sin(a)*v,dz=Math.cos(a)*v
-        const height=t*(vy-25*t)
-        if(height<0)continue
-        const px=x+dx*t,py=y+height,pz=z+dz*t
-        if(j%3===0&&!water)fragment(spark,px,py,pz,.13,1.65,.15,t*9,a,a)
-        else fragment(bit,px,py,pz,len*1.45,len,len*(collapse?4:1.3),t*6,a+t*4,t*11,water?0xc7e2dd:j%2?0x544030:0x272120)
+    const burning=type==='wreck',shell=type==='shell',small=type==='dust'
+    const deck=onBridge(x,z),water=inWater(x,z)
+    const force=burning?81:shell?104:type==='blast'?27:0
+    const when=time-(e.total-e.life),seed=Math.floor(x*431+z*13+when*509)
+    const y=water?.1:surface(x,z)+(burning?4:.48)
+    const event={x,y,z,when,seed,water,deck,burning,small,shell,tracked:e.tracked,
+      life:small?e.total:burning&&!water?20:water?2.6:shell?6:3.3,size:small?.28:type==='blast'?.57:1}
+    if(burning&&!water)event.fires=vehicleFires(event,e.yaw,e.kind)
+    if(force&&water){
+      landscape.water.impact(x,z,when,force*.036)
+      scatter(event,16)
+    }else if(force){
+      const impact={x,z,force,when}
+      landscape.grove.impact(impact)
+      landscape.grass.impact(impact)
+      const hit=landscape.village.impact(impact)
+      if(hit){
+        const previous=events.findIndex(v=>v.house===hit)
+        if(previous>=0)events.splice(previous,1)
+        const collapse={house:hit,fires:houseFires(hit),x:hit.x,y:hit.root.position.y+3,z:hit.z,when,seed:seed+937,life:16,
+          burning:true,collapse:true,deck:false,size:1.27}
+        scatter(collapse,19)
+        events.push(collapse)
       }
+      scatter(event,ground.mark(event))
     }
-    for(let j=0;j<(burning?26:15);j++){
-      const angle=r()*6.28,spread=r(),phase=r(),wind=r()
-      const age=burning?(t+phase*4)%4:t*.86+phase*.14
-      if(age>t+.18||age>4)continue
-      const rad=s*(3+spread*12)*(burning?1:1-Math.exp(-age*3))
-      const yy=water?28*Math.sin(Math.min(Math.PI,age*1.8)):age*(burning?16:7+wind*7)
-      const width=(10+age*10)*s*(.68+spread*.6)
-      puff(cloud,x+Math.cos(angle)*rad+age*age*1.58,y+yy,z+rad*Math.sin(angle),width,width*(water?1.7:1),
-        (.7-age*.16)*end,water?0xd3eeeb:burning?(j%2?0x292828:0x53504b):(j%2?0x8e8070:0x695849),angle+age*.37)
-    }
-    if(burning)for(let j=0;j<13;j++){
-      const a=r()*6.28,v=(t*1.45+r())%1,R=s*(2+r()*7),h=(1-v)*15
-      puff(flames,x+Math.sin(a)*R+v*4,y+v*17,z+Math.cos(a)*R,h,h*1.65,(1-v)*end*1.15,v<.24?0xffcd59:0xff6415,v*.7-.4)
-    }
+    events.push(event)
   }
-  return (game,center,span,depth)=>{
+  const exhaustPuff=(x,y,z,size,opacity,tint,rot)=>smoke(x,y,z,size,size*.95,opacity,tint,rot,.42)
+  return (game,center,span,depth,alpha=0)=>{
     for(const e of game.effects)if(!seen.has(e)&&['dust','blast','wreck','shell'].includes(e.type)){
       seen.add(e);spawn(e,game.time)
     }
-    clouds=fires=bit.count=spark.count=light.intensity=0
-    for(let i=events.length-1;i>=0;i--){
-      const e=events[i],t=game.time-e.when
-      if(t>e.life){events.splice(i,1);continue}
-      if(Math.abs(e.x-center.x)<span/2+100&&Math.abs(e.z-center.z)<depth/2+100)render(e,t)
+    rock.count=shard.count=light.intensity=0
+    for(const e of game.effects){
+      if(e.type!=='exhaust'&&e.type!=='discharge')continue
+      if(!game.units[e.owner]?.visible||Math.abs(e.x-center.x)>span/2+21||Math.abs(e.z-center.z)>depth/2+21)continue
+      if(e.type==='discharge')discharge(e,alpha,smoke,fire,light)
+      else plume(e,exhaustPuff)
     }
-    for(let j=clouds;j<cloud.length;j++)cloud[j].visible=false
-    for(let j=fires;j<flames.length;j++)flames[j].visible=false
-    for(const m of [bit,spark]){
+    for(let i=events.length-1;i>=0;i--){
+      const e=events[i],t=Math.max(0,game.time-e.when+alpha/30)
+      const visible=Math.abs(e.x-center.x)<span/2+100&&Math.abs(e.z-center.z)<depth/2+100
+      debris(e,t,visible)
+      if(t>e.life){events.splice(i,1);continue}
+      if(visible)burst(e,t,light)
+    }
+    flush()
+    for(const m of [rock,shard])if(m.count){
       m.instanceMatrix.needsUpdate=true
       if(m.instanceColor)m.instanceColor.needsUpdate=true
     }

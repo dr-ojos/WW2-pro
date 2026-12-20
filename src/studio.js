@@ -1,5 +1,6 @@
 import {winter,desert} from './theaters.js'
-import {figure} from './infantry.js'
+import {figure,demonstrate,demonstrations} from './infantry.js'
+import dirt from '../assets/dirt.jpg'
 import {specimen} from './grove.js'
 import {cottage} from './village.js'
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
@@ -9,10 +10,31 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+import {crewView} from './crew.js'
 import {vehicle,finish} from './armor.js'
+import {vehicles,orders,guns,wheeled} from './operations.js'
 
 const $=id=>document.getElementById(id)
-const defaults={
+const sides=[['sherman','churchill','t34','cromwell','is2','jeep','zis5','zis3','m2a1','qf25'],['truck','pak','panzer','panther','tiger','stug']]
+const label=kind=>(vehicles[kind]??orders[kind])[0]
+const extra={
+  jeep:{paint:'#62613f',camo:'#404728',accent:'#887246',coverage:.06,pattern:1.32,wear:2,dust:1.85,rough:.69},
+  zis5:{paint:'#5d633b',camo:'#424532',accent:'#837849',coverage:.13,pattern:.85,wear:2.32,dust:2,rough:.78},
+  truck:{paint:'#aa925e',camo:'#5c613c',accent:'#785237',coverage:.23,pattern:.96,wear:2.23,dust:2.26,rough:.76},
+  pak:{paint:'#a28b5b',camo:'#514d32',accent:'#704731',coverage:.41,pattern:1.17,wear:2.48,dust:2,rough:.68},
+  zis3:{paint:'#566039',camo:'#42482d',accent:'#7c704a',coverage:.12,pattern:1.18,wear:2.32,dust:1.87,rough:.74},
+  m2a1:{paint:'#626342',camo:'#3b432c',accent:'#907e58',coverage:.18,pattern:.89,wear:2.51,dust:1.96,rough:.7},
+  qf25:{paint:'#8e8056',camo:'#454b36',accent:'#6d553a',coverage:.32,pattern:1.15,wear:2.25,dust:2.09,rough:.72},
+  cromwell:{paint:'#565b3e',camo:'#353b28',accent:'#807449',coverage:.29,pattern:.92,wear:2.21,dust:1.96,rough:.71},
+  is2:{paint:'#555e38',camo:'#343a27',accent:'#777145',coverage:.15,pattern:.78,wear:2.54,dust:2.32,rough:.73},
+  churchill:{paint:'#59563a',camo:'#373b2b',accent:'#716846',coverage:.12,pattern:.94,wear:2.4,dust:2.22,rough:.74},
+  t34:{paint:'#525a39',camo:'#393d29',accent:'#8a8059',coverage:.09,pattern:.79,wear:2.85,dust:2.35,rough:.72},
+  tiger:{paint:'#ac935e',camo:'#625c39',accent:'#805433',coverage:.29,pattern:.72,wear:2.23,dust:2.12,rough:.65},
+  panther:{paint:'#a99766',camo:'#484e32',accent:'#71452e',coverage:.46,pattern:.62,wear:2.46,dust:1.92,rough:.68},
+  stug:{paint:'#a89569',camo:'#626141',accent:'#73543b',coverage:.34,pattern:1.32,wear:2.65,dust:2.56,rough:.73}
+}
+export const defaults={
+  ...extra,
   version:1,light:'#fff2de',power:3.35,ambient:1.27,dustColor:'#ac9575',
   ground:'#fff8ef',foliage:'#f2f2de',walls:'#fff7eb',wood:'#f9edde',relief:.65,
   sherman:{paint:'#676846',camo:'#363f2c',accent:'#827355',coverage:.38,pattern:1.16,wear:1.84,dust:1.42,rough:.65},
@@ -20,10 +42,10 @@ const defaults={
 }
 const presets={
   'Valle del río':defaults,
-  'Cielo de plomo':{...defaults,power:2.43,light:'#e7e5da',ambient:1.39,ground:'#e5e6e3',foliage:'#c6c5aa',walls:'#dad5c9',wood:'#d5c7ae',relief:1.18,dustColor:'#65513f',
+  'Cielo de plomo':{...defaults,power:2.12,light:'#f1f0e8',ambient:1.59,ground:'#e5e6e3',foliage:'#c6c5aa',walls:'#dad5c9',wood:'#d5c7ae',relief:1.18,dustColor:'#65513f',
     sherman:{...defaults.sherman,wear:2.8,dust:2.25,rough:.46},panzer:{...defaults.panzer,wear:2.65,dust:2.06}},
-  'Frente helado':{...defaults,power:2.55,light:'#dce7fa',ambient:1.43,ground:'#eaf4ff',foliage:'#b5b6be',relief:.91},
-  'Polvo del sur':{...defaults,power:3.45,light:'#ffdeb4',ambient:1.36,ground:'#ffe3c3',foliage:'#c6b182',walls:'#ffe1ba',relief:1.13},
+  'Frente helado':{...defaults,power:2.55,light:'#fff1d9',ambient:1.43,ground:'#fffdfa',foliage:'#b5b6be',relief:.91},
+  'Polvo del sur':{...defaults,power:3.45,light:'#ffecca',ambient:1.36,ground:'#ffe3c3',foliage:'#c6b182',walls:'#ffe1ba',relief:1.13},
   'Bosque húmedo':{...defaults,power:1.8,light:'#e8f5ff',ground:'#d4e6da',foliage:'#baddbb',relief:1.1,wood:'#aa9081',dustColor:'#665543',
     sherman:{...defaults.sherman,paint:'#46533e',coverage:.39,dust:.8,rough:.39},panzer:{...defaults.panzer,paint:'#8e835c',coverage:.54,rough:.43}},
   'Campiña al atardecer':{...defaults,light:'#ffcb8d',power:3.4,ambient:1.18,ground:'#ffeed2',walls:'#ffe7c9',foliage:'#ffdcad',
@@ -33,7 +55,8 @@ const range={power:[.5,5],ambient:[.2,3],relief:[0,2],coverage:[0,.7],pattern:[.
 function validate(data,ref=defaults){
   const out={}
   for(const [k,val] of Object.entries(ref)){
-    const v=data?.[k]
+    // Original v1 designs only included Sherman and Panzer IV.
+    const v=ref===defaults&&(k in extra)&&data?.[k]===undefined?val:data?.[k]
     if(k==='version'&&v===1)out[k]=1
     else if(typeof val==='object')out[k]=validate(v,val)
     else if(typeof val==='string'&&typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v))out[k]=v
@@ -59,11 +82,17 @@ export function studio(view){
     <input hidden type="file" id="choose" accept=".json">
     <div id="feedback"></div>
     <div class="strip"><button id="cancel">Cancelar</button><button id="apply" class="apply">Aplicar al juego</button></div></aside>`
-  const {renderer,scene,light,landscape}=view
+  const {renderer,light,landscape}=view
   let art,library=stored(libraryKey,{}),working,active=false,index=0,original=false,old,rig
   try{art=validate(stored(currentKey,presets[winter?'Frente helado':desert?'Polvo del sur':'Cielo de plomo']))}catch{art=structuredClone(defaults)}
   function setLighting(s,h,values){
     s.color.set(values.light);s.intensity=values.power;h.intensity=values.ambient
+  }
+  const selected=['sherman','panzer']
+  function displayTank(kind){
+    const tank=vehicle(kind,0,true)
+    tank.scale.setScalar(4.15)
+    return tank
   }
   let dirty=true,stage=0,home=4,species=0
   function update(){
@@ -72,7 +101,7 @@ export function studio(view){
     light.apply(values)
     if(rig)setLighting(rig.sun,rig.hemi,{...values,ambient:values.ambient*.62})
     landscape.apply(values)
-    finish(0,values);finish(1,values)
+    finish(values)
   }
   update()
   function makeRig(){
@@ -89,10 +118,22 @@ export function studio(view){
     base.position.y=-.52;base.receiveShadow=true
     const grid=new T.GridHelper(28,28,0x59615a,0x515951)
     grid.position.y=-.009
+    // Follow the runner with the camera. A full UV tile spans 40 stage
+    // units. On the rotated disc, decreasing V moves the soil towards -Z.
+    const soil=new T.TextureLoader().load(dirt)
+    soil.colorSpace=T.SRGBColorSpace
+    soil.wrapT=T.RepeatWrapping
+    soil.anisotropy=4
+    const track=new T.Mesh(new T.CircleGeometry(20,128),
+      new T.MeshStandardMaterial({map:soil,color:0x958e78,roughness:1}))
+    track.rotation.x=-Math.PI/2
+    track.position.y=-.006
+    track.receiveShadow=true
+    track.visible=false
+    scene.add(track)
     const ground=new T.Mesh(new T.PlaneGeometry(440,440),new T.MeshStandardMaterial({color:0x222926}))
     ground.rotation.x=-Math.PI/2;ground.position.y=-1.1;ground.receiveShadow=true
-    const models=[vehicle(0),vehicle(1),new T.Group(),figure(2,true),figure(3,true),cottage(home),specimen(species)]
-    for(const tank of models.slice(0,2))tank.scale.setScalar(4.15)
+    const models=[displayTank(selected[0]),displayTank(selected[1]),new T.Group(),figure(2,true),figure(3,true),cottage(home),specimen(species)]
     scene.add(hemi,sun,base,grid,ground,...models)
     const controls=new OrbitControls(cam,renderer.domElement)
     controls.minDistance=13;controls.maxDistance=115;controls.maxPolarAngle=1.55
@@ -106,18 +147,33 @@ export function studio(view){
     window.addEventListener('resize',()=>{
       composer.setSize(innerWidth,innerHeight);dirty=true
     })
-    return {scene,cam,hemi,sun,controls,models,composer}
+    return {scene,cam,hemi,sun,controls,models,composer,track,grid}
   }
+  let closeCrew=false,showSeats=false
   function frame(){
     if(index===2){view.span=355;Object.assign(view.center,{x:-385,z:0});view.adjust()}
     else{
-      if(index===3||index===4){
-        rig.cam.position.set(17,13,41);rig.controls.target.set(0,8.1,0)
+      rig.controls.minDistance=closeCrew&&index<2?7:13
+      if(index<2&&closeCrew){
+        crewView(rig.models[index],selected[index],rig.controls.target,rig.cam.position,showSeats)
+      }else if(index===3||index===4){
+        if(portrait){
+          rig.cam.position.set(-7,14.7,19.5);rig.controls.target.set(0,12.97,0)
+        }else{
+          rig.cam.position.set(17,13,41);rig.controls.target.set(0,8.1,0)
+        }
       }else if(index===5){
         rig.cam.position.set(52,49,88);rig.controls.target.set(0,13,0)
       }else if(index===6){
         rig.cam.position.set(31,23,46);rig.controls.target.set(0,13,0)
-      }else{rig.cam.position.set(44,29,42);rig.controls.target.set(0,5,0)}
+      }else{
+        const kind=selected[index],gun=guns[kind]
+        const zoom=kind==='jeep'?.49:kind==='is2'?1.12:1
+        if(gun)rig.cam.position.set(21,24,-42)
+        else if(kind==='truck'||kind==='zis5')rig.cam.position.set(35,24,35)
+        else rig.cam.position.set(44,29,42).multiplyScalar(zoom)
+        rig.controls.target.set(0,gun||kind==='jeep'?3.25:5.6,kind==='is2'?6:['tiger','panther','stug'].includes(kind)?3:0)
+      }
       rig.controls.update()
     }
   }
@@ -144,17 +200,63 @@ export function studio(view){
   }
   function replaceModel(model){
     const prior=rig.models[index]
+    prior.userData.dismiss?.()
     rig.scene.remove(prior)
-    if(index===3||index===4){prior.material.dispose();prior.customDepthMaterial.dispose()}
+    if(index===3||index===4){prior.userData.dispose()}
+    if(index<2)$(index?'showDE':'showUS').textContent=label(selected[index])
     rig.models[index]=model
     rig.scene.add(model)
     $('subject').textContent=model.name
     dirty=true
   }
+  let demo='idle',demoStart=0,pausedAt=null,portrait=false
   function panel(){
     $('params').replaceChildren()
     if(index<2){
-      fields('Blindaje y camuflaje',working[index?'panzer':'sherman'],[
+      const select=document.createElement('select')
+      select.id='tankModel';select.setAttribute('aria-label','Vehículos y artillería')
+      for(const [i,kinds] of sides.entries()){
+        const group=document.createElement('optgroup')
+        group.label=i?'Alemania':'Aliados'
+        for(const kind of kinds)group.append(new Option(label(kind),kind))
+        select.append(group)
+      }
+      select.value=selected[index]
+      select.onchange=()=>{
+        const kind=select.value
+        const side=sides.findIndex(kinds=>kinds.includes(kind))
+        if(side!==index)choose(side)
+        selected[index]=kind
+        replaceModel(displayTank(kind))
+        frame();panel()
+      }
+      const focus=document.createElement('button')
+      focus.id='crewView'
+      const caption=()=>focus.textContent=closeCrew?'Vista general':'Ver tripulación'
+      focus.onclick=()=>{closeCrew=!closeCrew;showSeats=false;caption();frame();dirty=true}
+      caption()
+      $('params').append(select,focus)
+      if(wheeled.includes(selected[index])||guns[selected[index]]){
+        const gun=guns[selected[index]]
+        const row=document.createElement('div'),seats=document.createElement('button')
+        row.className='strip'
+        seats.id='seatView'
+        const labels=()=>{
+          focus.textContent=closeCrew&&!showSeats?'Vista general':gun?'Dotación':'Conductor'
+          seats.textContent=closeCrew&&showSeats?'Vista general':gun?'Cañón':selected[index]==='jeep'?'Artillero':'Pasajeros'
+        }
+        function zoom(passengers){
+          closeCrew=!closeCrew||showSeats!==passengers
+          showSeats=passengers
+          labels();frame();dirty=true
+        }
+        seats.onclick=()=>zoom(true)
+        focus.onclick=()=>zoom(false)
+        labels()
+        row.append(focus,seats)
+        $('params').append(row)
+      }
+      fields('Pintura y camuflaje',working[selected[index]],[
         ['paint','Pintura base'],['camo','Camuflaje'],['accent','Tercer tono'],['coverage','Cobertura'],['pattern','Escala'],['rough','Rugosidad'],['wear','Desgaste'],['dust','Polvo']])
     }else if(index>=3){
       const row=document.createElement('div');row.className='strip'
@@ -162,6 +264,33 @@ export function studio(view){
         const b=document.createElement('button');b.id=id;b.textContent=label;b.onclick=action;row.append(b)
       }
       if(index===3||index===4){
+        row.className='tools'
+        const select=document.createElement('select')
+        select.id='soldierMotion';select.setAttribute('aria-label','Movimiento del soldado')
+        for(const [id,label] of Object.entries(demonstrations))select.add(new Option(label,id))
+        select.value=demo
+        select.onchange=()=>{
+          if(portrait){portrait=false;frame();$('portrait').textContent='Ver uniforme'}
+          demo=select.value;demoStart=performance.now();pausedAt=null
+          $('pauseMotion').textContent='Pausar';dirty=true
+        }
+        $('params').append(select)
+        option('pauseMotion',pausedAt===null?'Pausar':'Continuar',()=>{
+          const now=performance.now()
+          if(pausedAt===null)pausedAt=now
+          else{demoStart+=now-pausedAt;pausedAt=null}
+          $('pauseMotion').textContent=pausedAt===null?'Pausar':'Continuar'
+          dirty=true
+        })
+        option('portrait',portrait?'Cuerpo entero':'Ver uniforme',()=>{
+          portrait=!portrait
+          if(portrait){
+            demo=select.value='idle';demoStart=performance.now()
+            if(pausedAt!==null)pausedAt=demoStart
+          }
+          $('portrait').textContent=portrait?'Cuerpo entero':'Ver uniforme'
+          frame();dirty=true
+        })
         for(const [label,offset] of [['Fusilero',2],['Jefe de escuadra',0]]){
           option('role'+offset,label,()=>replaceModel(figure(index-3+offset,true)))
         }
@@ -234,7 +363,7 @@ export function studio(view){
     const tone=hex=>'#'+new T.Color(hex).offsetHSL(number(-.04,.04),number(-.055,.075),number(-.065,.065)).getHexString()
     const next=structuredClone(working)
     if(index<2){
-      const tank=next[index?'panzer':'sherman']
+      const tank=next[selected[index]]
       for(const k of ['paint','accent','camo'])tank[k]=tone(tank[k])
       Object.assign(tank,{rough:number(.36,.89),dust:number(.35,2.4),wear:number(.68,2.9),coverage:number(.28,.58),pattern:number(.55,1.94)})
     }else if(index===3||index===4){
@@ -268,7 +397,19 @@ export function studio(view){
   }
   function draw(){
     if(index===2){view.draw();return}
+    if(index<2){
+      rig.models[index].userData.crew(performance.now()/1000)
+      dirty=true
+    }
+    let travel=null
+    if(index===3||index===4){
+      if(pausedAt===null)dirty=true
+      if(dirty)travel=demonstrate(rig.models[index],demo,((pausedAt??performance.now())-demoStart)/1000)
+    }
     if(!dirty)return
+    rig.track.visible=travel!==null
+    rig.grid.visible=!rig.track.visible
+    if(rig.track.visible)rig.track.material.map.offset.y=-(travel/40%1)
     dirty=false
     const w=innerWidth,h=innerHeight
     rig.cam.aspect=w/h;rig.cam.setViewOffset(w,h,173,0,w,h);rig.cam.updateProjectionMatrix()

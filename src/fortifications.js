@@ -1,45 +1,89 @@
+import {trenchWood} from './trench-wood.js'
 import {wear} from './patina.js'
 import {lumber,oxide} from './farm.js'
 import * as T from 'three'
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {random,altitude,onBridge} from './world.js'
+import {sandbags} from './sandbags.js'
+import {random,altitude,footing} from './world.js'
 import {figure} from './infantry.js'
+import {soldierScale} from './posture.js'
 import mud from '../assets/mud.jpg'
-import canvas from '../assets/dirt.jpg'
 
-const cache=new Map()
-function material(url){
-  if(!cache.has(url)){
-    const map=new T.TextureLoader().load(url)
-    map.colorSpace=T.SRGBColorSpace
-    cache.set(url,new T.MeshStandardMaterial({map,roughness:1}))
-  }
-  return cache.get(url)
-}
-const box=new T.BoxGeometry(),lump=new T.IcosahedronGeometry(.5,1),log=new T.CylinderGeometry(.42,.51,1,10),nail=new T.SphereGeometry(.5,6,5)
-const bag=new RoundedBoxGeometry(1,1,1,2,.31)
-const verts=bag.attributes.position
-for(let i=0;i<verts.count;i++){
-  const x=verts.getX(i),z=verts.getZ(i)
-  verts.setY(i,verts.getY(i)*(1-.8*z*z-.53*x*x)+.026*Math.sin(x*31+z*7))
-}
-bag.computeVertexNormals()
-const plain=new T.MeshStandardMaterial({roughness:.95}),burlap=material(canvas)
-const soil=material(mud)
-soil.bumpMap=wear;soil.bumpScale=.62
+const plain=new T.MeshStandardMaterial({roughness:.95})
+const box=new T.BoxGeometry(),nail=new T.SphereGeometry(.5,6,5)
+const soil=new T.MeshStandardMaterial({map:new T.TextureLoader().load(mud),roughness:1})
+soil.map.colorSpace=T.SRGBColorSpace
+soil.map.wrapS=soil.map.wrapT=T.RepeatWrapping
+soil.map.anisotropy=4
+soil.vertexColors=true
+soil.bumpMap=wear;soil.bumpScale=2.1
 soil.onBeforeCompile=shader=>{
-  shader.uniforms.soilGrain={value:wear}
-  shader.vertexShader='varying vec3 earthP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-    #include <begin_vertex>
-    earthP=(instanceMatrix*vec4(position,1.)).xyz;
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    vec3 dirt=texture2D(map,vMapUv).rgb;
+    vec3 grain=texture2D(bumpMap,vBumpMapUv).rgb;
+    float damp=smoothstep(.35,.62,texture2D(bumpMap,vMapUv*.49).r+.34*(grain.g-.5));
+    vec3 clay=mix(vec3(.75,.59,.47),vec3(.17,.138,.127),damp);
+    diffuseColor.rgb*=dirt*clay*(.24+1.46*grain.b);
+  `).replace('#include <roughnessmap_fragment>',`
+    #include <roughnessmap_fragment>
+    roughnessFactor=mix(.99,.78,damp);
   `)
-  shader.fragmentShader='uniform sampler2D soilGrain; varying vec3 earthP;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-    vec2 field=earthP.xz+earthP.y*vec2(.35,.55);
-    vec3 mudColor=texture2D(map,field*.155).rgb;
-    vec3 gravel=texture2D(soilGrain,field*.124).rgb;
-    float grass=smoothstep(.54,.67,gravel.r+.09*gravel.b);
-    diffuseColor.rgb*=mix(mudColor*1.27,vec3(.23,.263,.098),grass*.64)*(.1+1.41*gravel.b);
-  `)
+}
+// A single cut through the slope, from the rear spoil heap across the
+// duckboards to the firing parapet. Each side has its own slips and gullies.
+function banks(b,originY){
+  const r=random(Math.round(b.x*317+b.z*59)),rows=80,steps=22
+  const mesh=new T.PlaneGeometry(1,1,steps*2+2,rows).rotateX(-Math.PI/2)
+  const pos=mesh.attributes.position,colors=[],stride=steps*2+3
+  // World coordinates keep the mud continuous across adjoining bays.
+  const point=(i,x,z,h,tint)=>{
+    const y=altitude(b.x+x,b.z+z)+h
+    pos.setXYZ(i,x,y-originY,z)
+    mesh.attributes.uv.setXY(i,(b.x+x+.18*y)*.085,(b.z+z+.24*y)*.085)
+    colors[3*i]=tint;colors[3*i+1]=tint*.94;colors[3*i+2]=tint*.86
+  }
+  for(let j=0;j<=rows;j++){
+    const z=31*(j/rows-.5),mid=j*stride+steps+1
+    const end=T.MathUtils.smoothstep(15.5-Math.abs(z),0,2.3)
+    point(mid,0,z,.15*end-.05,.31)
+    for(const side of [-1,1])point(mid+side,side*3.56,z,.17*end-.06,.39)
+  }
+  for(const side of [-1,1]){
+    const front=side===b.face,phase=r()*30
+    // Local slides break up the crest and leave tongues of soil at its foot.
+    const slides=Array.from({length:37},()=>({
+      z:r()*31-15.5,u:r(),width:.13+r()*.38,length:.42+r()*2.07,
+      height:(r()-.43)*1.2,skew:r()*5-2.5
+    }))
+    for(let j=0;j<=rows;j++){
+      const z=31*(j/rows-.5),t=z+phase
+      const slip=Math.sin(t*.89)+.62*Math.sin(t*1.81)+.46*Math.sin(t*3.62)
+      const crest=5.58+.39*Math.sin(t*.45)+.18*slip
+      const width=(front?7.6:6.2)+1.23*Math.sin(t*.52)+.75*slip+r()*.78
+      const height=(front?2.34:1.32)*(.94+.084*slip+.081*Math.sin(t*.53))
+      for(let k=1;k<=steps;k++){
+        const u=(k+(r()-.5)*.58-5)/(steps-5)
+        const dx=u<0?T.MathUtils.lerp(4,crest,1+u):crest+u*width
+        const dz=z+(r()-.5)*.31
+        const lip=T.MathUtils.smoothstep(15.5-Math.abs(dz),0,1.8+Math.max(0,u)*2.6)
+        let slide=0
+        for(const patch of slides){
+          const d=u-patch.u
+          const distanceSq=(d/patch.width)**2+((dz-patch.z+d*patch.skew)/patch.length)**2
+          if(distanceSq<1)slide+=patch.height*(1-distanceSq)
+        }
+        const profile=u<0?1-.75*u*u:Math.pow(Math.max(0,1-u),1.65)
+        const broken=slide+(r()-.5)*.53
+        const h=(height*profile+broken+.13)*lip-.14-1.14*Math.max(0,u)**7
+        const tint=.78+.095*slip+.59*(r()-.5)+broken*.59
+        point(j*stride+steps+1+side*(k+1),side*dx,dz,h,Math.max(.28,tint))
+      }
+    }
+  }
+  mesh.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  mesh.computeVertexNormals()
+  const bank=new T.Mesh(mesh,soil)
+  bank.castShadow=bank.receiveShadow=true
+  return bank
 }
 const matrix=new T.Object3D()
 function earthwork(b,previous){
@@ -51,74 +95,21 @@ function earthwork(b,previous){
     if(!batches.has(key))batches.set(key,{geo,mat,items:[]})
     matrix.position.set(x*f,y*.74+altitude(b.x+x*f,b.z+z)-group.position.y,z);matrix.rotation.set(rx,ry*f,rz*f,'YXZ')
     matrix.scale.set(w,h*.74,d);matrix.updateMatrix()
-    batches.get(key).items.push([matrix.matrix.clone(),new T.Color(c).multiplyScalar(.8+r()*.36)])
+    // The ammunition cases sit in the shade of the retaining wall.
+    const exposure=mat===lumber ? .53+.39*T.MathUtils.smoothstep(y,0,3.2) : 1
+    const color=new T.Color(c).multiplyScalar(exposure*(.76+r()*.44))
+    batches.get(key).items.push([matrix.matrix.clone(),color])
   }
   const plank=(...a)=>put(box,lumber,...a)
-  // Uneven, continuous berm rising from the surrounding terrain.
-  const bank=new T.PlaneGeometry(1,1,12,42)
-  const pos=bank.attributes.position
-  for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getY(i)
-    const edge=Math.min(1,(.5-Math.abs(z))*13)
-    const y=Math.max(0,1-Math.abs(x+.14)*1.73)*edge*(.81+r()*.28)
-    pos.setXYZ(i,x+(r()-.5)*.09,y-.13,z+(r()-.5)*.027)
-  }
-  // Flip the winding of the heightfield to face upward.
-  const ix=bank.index.array
-  for(let j=0;j<ix.length;j+=3)[ix[j+1],ix[j+2]]=[ix[j+2],ix[j+1]]
-  bank.computeVertexNormals()
-  for(const side of [-1,1])put(bank,soil,0xc9b597,side*7.22,-.04,0,9,side===1?4.4:2.65,31,side*f===1?0:Math.PI)
-  // Slatted floor between the banks.
-  put(box,soil,0x604331,0,.08,0,9,.42,30)
-  for(let j=-14;j<=14;j++){
-    plank(0xf8d9ac,r()*.65,.33+r()*.11,j,4+r(),.31,.78+r()*.13,r()*.18-.09)
-    for(const side of [-1,1])put(nail,oxide,0x8f8673,1.52*side,.58,j,.16,.09,.16)
-  }
-  for(const s of [-1,1]){
-    for(let j=-14;j<=14;j+=2){
-      const h=s>0?4.3:2.3
-      put(lump,soil,0xad8b69,s*(6.5+r()),.41,j,5,h*.51+r(),5.1,r()*.42)
-      for(let i=0;i<12;i++){
-        const q=.38+r()*.83
-        put(lump,soil,r()>.5?0xa59277:0xc59f78,s*(5+r()*3),h*.54+r()*.28,j+r()*2,q*1.45,q,q*1.3,r()*6)
-      }
-      for(let i=0;i<8;i++){
-        const q=r()*1.12+.23
-        put(lump,soil,0xd8b084,s*(8+r()*5),.18,j+r()*2,q*1.5,q,q*1.2,r()*6)
-      }
-      if(j%4===0){
-        put(log,lumber,0xffe5c2,s*3.1,h*.27,j,.74,h*.86,.79,0,r()*.17-.085)
-        for(const y of [.62,h*.53])put(nail,oxide,0xd7cab1,s*2.74,y,j,.23,.23,.23)
-      }
-    }
-    for(let i=0;i<(s>0?4:2);i++)for(let j=-12;j<=12;j+=6){
-      plank(0xffe4bf,s*3.68,.34+i*.71,j,.44,.68,6.05,0,0,(r()-.5)*.064)
-    }
-    for(let j=-13;j<=13;j++){
-      put(log,lumber,0xc5b092,s*4.23,s>0?1.5:.73,j,.98,s>0?3.56:2.02,.98,0,.09*r())
-    }
-  }
-  // Overlap the courses by half a sandbag and leave gaps in the top row.
-  for(let j=0;j<4;j++)for(let i=0;i<17;i++){
-    if(j===3&&i%5===0)continue
-    const x=4.3+j*.13+r()*.14,z=-13.7+i*1.64+j%2*.82
-    put(bag,burlap,0xfcecc8,x,2.94+j*.51+r()*.09,z,1.3,.71,1.79,r()*.26-.13,.05,r()*.16)
-  }
+  group.add(banks(b,group.position.y))
+  trenchWood(group,b,previous,(x,y,z,d)=>put(nail,oxide,0xa38464,x*f,y/.74,z,d,d*.84,d))
+  group.add(sandbags(b,group.position.y))
   // Reinforced ammunition cases.
   for(const z of [-13,-10.9]){
     plank(0xc7bb7e,-1.97,1.1,z,1.8,1.2,1.99)
     for(let j=0;j<5;j++)plank(0xffdb9d,-1.97,1.73,z+(j-2)*.39,1.89,.11,.36)
     for(const dx of [-1,1])plank(0xf6ce9a,-1.97+dx*.65,1.87,z,.24,.15,1.99)
     for(const d of [-1,1])put(box,plain,0x393a2b,-1.97,1.1,z+d*.7,1.88,1.27,.15)
-  }
-  // Timber step and a ladder at the access end.
-  for(const dz of [-1.4,1.4])plank(0xfde3b3,-3.1,1.5,11+dz,.32,4,.32,0,.41)
-  for(let i=0;i<5;i++)plank(0xecce9c,-2.45-i*.28,.56+i*.65,11,.29,.26,3.13)
-  for(const p of previous){
-    if(p.face!==f||Math.abs(b.z-p.z)!==30||Math.abs(b.x-p.x)>12)continue
-    const dx=(p.x-b.x)*f,z=(p.z-b.z)/2
-    put(box,soil,0x76503b,dx/2,.18,z,Math.abs(dx)+7,.42,5)
-    for(let i=0;i<Math.abs(dx);i++)plank(0xa27f59,Math.sign(dx)*i,.46,z,.85,.2,4.5)
   }
   for(const {geo,mat,items} of batches.values()){
     const mesh=new T.InstancedMesh(geo,mat,items.length)
@@ -140,15 +131,16 @@ export function positions(scene,game){
       if(w.done){
         if(casualties.has(w)){
           const m=casualties.get(w)
-          scene.remove(m);m.material.dispose();m.customDepthMaterial.dispose();casualties.delete(w)
+          scene.remove(m);m.userData.dispose();casualties.delete(w)
         }
         continue
       }
       if(!casualties.has(w)){
-        const m=figure(w.owner.team+2)
-        m.userData.update(0,1,false,false)
-        m.rotation.set(-1.48,w.owner.id*7,.08,'YXZ')
-        m.position.set(w.x,(onBridge(w.x,w.z)?1.1:altitude(w.x,w.z))+.47,w.z)
+        const m=figure(w.owner.team+(w.person.slot?2:0))
+        m.scale.setScalar(soldierScale(w.person))
+        m.rotation.y=m.userData.pose.update(game.time,{...w.person,prone:true,motion:'prone',moving:false,
+          downAt:-Infinity,aiming:false,reacting:false,corner:0,fired:-Infinity})
+        m.position.set(w.x,footing(w.x,w.z),w.z)
         casualties.set(w,m);scene.add(m)
       }
       casualties.get(w).visible=w.owner.visible

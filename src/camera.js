@@ -1,4 +1,4 @@
-import {altitude,clamp,W,H} from './world.js'
+import {surface,carriageway,altitude,lane,bocage,clamp,W,H} from './world.js'
 
 // Orthographic basis shared by the 3D camera, map footprint and pointer picking.
 export const tilt=.635, sin=Math.sin(tilt),cos=Math.cos(tilt)
@@ -14,19 +14,21 @@ export function frame(center,span,w,h){
   const limX=(W-widthX)/2,limZ=(H-widthZ)/2
   center.x=clamp(center.x,-limX,limX)
   center.z=clamp(center.z,-limZ,limZ)
-  const elevation=altitude(center.x,center.z)
+  const site=lane(center.z)
+  const focus=clamp((48-Math.abs(center.z-site.z))/28,0,1)
+  const elevation=altitude(center.x,center.z)+(bocage?focus*carriageway(site,center.x-site.bridge,0)*clamp((98-Math.abs(center.x-site.bridge))/4,0,1):0)
   function project(p){
     const x=p.x-center.x,z=p.z-center.z
-    return {x:w/2+(x*c-z*s)*k,y:h/2+((x*s+z*c)*sin-(altitude(p.x,p.z)-elevation)*cos)*k}
+    return {x:w/2+(x*c-z*s)*k,y:h/2+((x*s+z*c)*sin-(surface(p.x,p.z)-elevation)*cos)*k}
   }
   function ground(x,y){
     const plane=offset((x-w/2)/k,((y-h/2)/k-elevation*cos)/sin)
     const px=center.x+plane.x,pz=center.z+plane.z
     const point=t=>({x:px+s*t,z:pz+c*t})
     // Find the first visible hillside where the viewing ray meets the ground.
-    const above=t=>{const p=point(t);return t*sin/cos>altitude(p.x,p.z)}
+    const above=t=>{const p=point(t);return t*sin/cos>surface(p.x,p.z)}
     let hi=100
-    while(hi>-6&&above(hi-3))hi-=3
+    while(hi>-15&&above(hi-3))hi-=3
     let lo=hi-3
     for(let i=0;i<12;i++){
       const middle=(lo+hi)/2

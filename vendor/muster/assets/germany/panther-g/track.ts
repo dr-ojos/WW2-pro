@@ -56,6 +56,14 @@ function loop(idlerZ: number): { pts: P2[]; len: number } {
     outs[i] = pa;
     ins[(i + 1) % n] = pb;
   }
+  // A free upper span can leave the wheel before the incoming tangent.
+  // Meet at the crown instead of doubling back over the same link.
+  for (let i = 0; i < n; i++) {
+    const wheel = seq[i];
+    if (wheel.top && ins[i][0] > outs[i][0]) {
+      ins[i] = outs[i] = [wheel.c[0], wheel.c[1] + wheel.r];
+    }
+  }
   const pts: P2[] = [];
   const step = 0.004;
   for (let i = 0; i < n; i++) {

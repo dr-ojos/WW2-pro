@@ -17,23 +17,46 @@
 <div id="alert"></div>
 <div id="board" class="panel"><div class="row"><small>MAPA TÁCTICO</small><span>3,6 × 2,4 km</span></div><canvas id="map" width="540" height="360"></canvas></div>
 <section id="squads" class="panel"><div class="row"><small>PELOTONES</small><span>Doble clic para centrar</span></div><div id="groups"></div></section>
-<section id="commands" class="panel"><div class="row"><small id="selected"></small><span id="count"></span></div><div class="actions"><button id="center"><b>◎</b>Centrar <kbd>F</kbd></button><button id="stop"><b>■</b>Alto <kbd>S</kbd></button><button id="dig" title="Ordenar a la infantería que cave una trinchera"><b>⚒</b> Cavar <kbd>G</kbd></button><button id="arty"><b>✥</b><span id="artyLabel">Artillería</span> <kbd>R</kbd></button></div></section>
-<div id="tip">Clic derecho para avanzar &nbsp; · &nbsp; G para atrincherarse &nbsp; · &nbsp; H para ver las órdenes</div>
+<section id="commands" class="panel" aria-label="Órdenes de unidad">
+  <div class="row"><small id="selected"></small><span id="count"></span></div>
+  <div class="combat">
+    <button id="attack" title="Clic en un enemigo para concentrar fuego o en terreno para avanzar atacando">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 0v7m0 10v7M0 12h7m10 0h7"/><circle cx="12" cy="12" r="1"/></svg>Atacar <kbd>X</kbd>
+    </button>
+    <button id="free" title="Disparar automáticamente a los enemigos a tiro">
+      <svg viewBox="0 0 24 24"><path d="M3 19l3 2 12-12-3-3L3 18zm12-13 4-3 2 2-3 4M6 15l3 3M1 12l6-6m5 16 6-6"/></svg>Fuego a discreción <kbd>V</kbd>
+    </button>
+    <button id="observe" title="Detectar enemigos sin disparar, incluso bajo fuego">
+      <svg viewBox="0 0 24 24"><path d="M1 12Q12 -3 23 12Q12 27 1 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>Solo observar <kbd>O</kbd>
+    </button>
+  </div>
+  <div class="actions">
+    <button id="center">Centrar <kbd>F</kbd></button>
+    <button id="stop" title="Mantener la posición y conservar el modo de fuego">Alto <kbd>S</kbd></button>
+    <button id="ride" hidden><span id="rideLabel"></span> <kbd>E</kbd></button>
+    <button id="dig" title="Ordenar a la infantería que cave una trinchera">Cavar <kbd>G</kbd></button>
+    <button id="arty" title="Bombardear una zona, también puede dañar a tus tropas"><span id="artyLabel">Artillería</span> <kbd>R</kbd></button>
+  </div>
+  <div id="tip"></div>
+</section>
 <div id="modal" hidden><article class="panel"><small>FRENTE DEL RÍO &nbsp; / &nbsp; OPERACIÓN VADO</small>
 <h2 id="title">Órdenes de misión</h2><p id="brief"></p>
 <div id="guide">
 <p>Envía <strong>infantería</strong> al círculo de cada bandera. Despeja a los defensores con tanques. Conserva los tres puentes durante <strong>65 segundos</strong>. Espera contraataques desde el este.</p>
-<p>Los bosques protegen a la infantería. Las casas bloquean el paso y el fuego directo. Tus unidades disparan automáticamente al detectar enemigos. La artillería también daña a tus tropas.</p>
+<p>Los bosques protegen a la infantería. Las casas bloquean el paso y el fuego directo. El fuego directo requiere alcance, munición y línea de tiro. La artillería también daña a tus tropas.</p>
+<p><strong>Atacar (X)</strong> y clic izquierdo sobre un enemigo concentra el fuego. En terreno, la unidad avanza, se detiene para combatir y luego continúa. Atacar permite volver a disparar.</p>
+<p><strong>Fuego a discreción (V)</strong> es el modo inicial. <strong>Solo observar (O)</strong> permite detectar enemigos sin disparar, incluso bajo ataque. Mover y dar el alto conservan el modo. Las defensas fijas actúan por su cuenta.</p>
 <p>Con <strong>G</strong> la infantería cava durante 8 segundos en terreno llano, fuera de caminos y puentes. Usa el lado de los sacos para protegerte del fuego frontal. Los disparos reducen el ritmo de avance y de tiro. Las escuadras ociosas buscan refugio. Con <strong>S</strong> mantienen la posición.</p>
 <p>Una cruz marca a un herido durante 38 segundos. Detén a la escuadra cerca de él. Un sanitario puede acudir desde 57 m y tarda 3 segundos en curarlo. Otros compañeros necesitan estar a menos de 32 m y tardan 6 segundos.</p>
 <p>Abre <strong>Mando</strong> con <strong>B</strong> para construir, pedir refuerzos y solicitar aviación. Construye a menos de 150 m de un ingeniero. Los depósitos reabastecen a las tropas y los camiones transportan combustible y munición. Pulsa <strong>I</strong> para ver al personal. El nombre del frente abre el selector de escenarios.</p>
 <dl>
 <dt>Clic o arrastrar · Mayús</dt><dd>Seleccionar · Añadir o quitar</dd>
-<dt>Clic derecho</dt><dd>Mover en formación o atacar</dd>
+<dt>Clic derecho</dt><dd>Terreno para mover · Enemigo para atacar</dd>
 <dt>1 / 2 / 3 · F · A</dt><dd>Pelotón · Centrar · Seleccionar todos</dd>
 <dt>Flechas · Botón central</dt><dd>Desplazar la cámara</dd>
 <dt>Minimapa · Rueda</dt><dd>Saltar al sector · Zoom</dd>
 <dt>R · Clic izquierdo</dt><dd>Apuntar y disparar artillería</dd>
+<dt>E</dt><dd>Con el transporte detenido, bajar o subir soldados. Selecciona también la escuadra para elegir quién sube.</dd>
 <dt>T</dt><dd>Taller de arte y materiales</dd><dt>S · Esc · Espacio</dt><dd>Alto · Cancelar · Pausa táctica</dd>
 </dl></div><div class="foot"><button id="resume">Continuar</button><button id="reset">Reiniciar misión</button></div></article></div>
 </main>

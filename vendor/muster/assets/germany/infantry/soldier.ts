@@ -253,7 +253,7 @@ function pieceOf(k: 'helmet' | 'grenade' | 'shovel' | 'canteen'): GearPiece {
 // ------------------------------------------------------------------ headgear
 
 function helmetParts(fit: Fit): THREE.Object3D[] {
-  const hf = fit.headFrame({ tilt: 0, lift: 0 });
+  const hf = fit.headFrame({ tilt: -1, lift: -0.005 });
   const piece = pieceOf('helmet');
   const out: THREE.Object3D[] = [placed(piece.object, hf.band, 'gear:helmet')];
   // chinstrap: from the liner lugs down the cheeks and under the chin (head-local routing)

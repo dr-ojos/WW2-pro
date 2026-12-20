@@ -1,6 +1,9 @@
+import {stepRide,fireTank} from './suspension.js'
 import {daylight} from './daylight.js'
-import {atmosphere} from './patina.js'
-import {bend} from './world.js'
+import {windAt} from './wind.js'
+import {badgeHeight} from './scale.js'
+import {trackTrails} from './track-trails.js'
+import {parcels} from './bocage-art.js'
 import {front,winter} from './theaters.js'
 import {installations} from './reinforcements.js'
 import {orders,air,vehicles} from './operations.js'
@@ -10,7 +13,7 @@ import {destruction} from './destruction.js'
 import * as T from 'three'
 import {canvas,terrain} from './terrain.js'
 import {model} from './models.js'
-import {W,H,river,sites,forest,houses,cover} from './world.js'
+import {surface,bend,bocage,W,H,river,sites,forest,houses,cover} from './world.js'
 const $=s=>document.getElementById(s)
 const aqua='#a5e3d4',red='#ff846d',gold='#ffcd72'
 
@@ -19,17 +22,35 @@ export function view(game){
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,1,6000)
-  const hazeLayers=atmosphere(scene)
   scene.background=new T.Color(0x343c34)
   const light=daylight(scene)
   const landscape=terrain(scene,game.bays),effects=destruction(scene,landscape),works=positions(scene,game),buildings=installations(scene,game)
+  const trails=trackTrails(scene)
+  game.trackStep=trails.step
+  game.rideStep=stepRide
   const center={x:-305,z:2},shapes=[],ctx=$('overlay').getContext('2d'),map=$('map').getContext('2d')
+  game.fireStep=u=>{
+    shapes[u.id]??=model(scene,u)
+    return fireTank(u)
+  }
   const bg=canvas(540,360)
   bg.scale(.15,.15);bg.translate(1800,1200)
   bg.fillStyle='#77744f';bg.fillRect(-1800,-1200,W,H)
-  for(const f of forest){bg.fillStyle='#394c34';bg.beginPath();bg.arc(f.x,f.z,f.r,0,6.29);bg.fill()}
-  bg.fillStyle='#54828a'
+  if(bocage){
+    parcels(bg,true)
+    bg.fillStyle='#333e2780';bg.fillRect(-1800,-1200,W,H)
+    bg.fillStyle='#324532'
+    for(let x=-1795;x<1800;x+=10)for(let z=-1195;z<1200;z+=10){
+      if(cover({x,z}))bg.fillRect(x-6,z-6,13,13)
+    }
+  }else for(const f of forest){bg.fillStyle='#394c34';bg.beginPath();bg.arc(f.x,f.z,f.r,0,6.29);bg.fill()}
+  bg.fillStyle=bocage?'#516863':'#54828a'
   for(let z=-1200;z<=1200;z+=4){
+    if(bocage){
+      const west=bocage.plain.width(z,-1)
+      bg.fillRect(river(z)-west,z,west+bocage.plain.width(z,1),7)
+      continue
+    }
     bg.fillRect(river(z)-50,z,100,7)
     for(const a of [-1090,-450,540,1230]){
       bg.fillStyle='#b49e75';bg.fillRect(a+58*Math.sin(z*.006)-9,z,18,7)
@@ -37,7 +58,16 @@ export function view(game){
     bg.fillStyle='#54828a'
   }
   bg.fillStyle='#b49e75'
-  for(const s of sites)for(let x=-1800;x<1800;x+=7)bg.fillRect(x,s.z+bend(x,s)-9,8,18)
+  if(bocage){
+    bg.lineCap='round';bg.lineJoin='round'
+    for(const {points,width,kind} of bocage.roads){
+      if(kind==='drive')continue
+      bg.strokeStyle=kind==='cart'?'#968860':'#c4ac7d';bg.lineWidth=width
+      bg.beginPath()
+      for(const [x,z] of points)bg.lineTo(x,z)
+      bg.stroke()
+    }
+  }else for(const s of sites)for(let x=-1800;x<1800;x+=7)bg.fillRect(x,s.z+bend(x,s)-9,8,18)
   bg.fillStyle='#4c3a30'
   for(const b of houses)bg.fillRect(b.x,b.z,b.w,b.h)
   const state={center,span:330,drag:null,pointer:null,art:false,selected:new Set()}
@@ -95,6 +125,16 @@ export function view(game){
     ctx.fillText(b.contested?'EN DISPUTA':'PUENTE '+b.name.toUpperCase(),x,top+16)
     ctx.fillStyle=aqua;ctx.fillRect(x-64,top+24,128*b.progress,3)
   }
+  function reticle(x,y,r,color){
+    ctx.beginPath()
+    for(const a of [-1,1])for(const b of [-1,1]){
+      ctx.moveTo(x+a*r,y+b*r*.55)
+      ctx.lineTo(x+a*r,y+b*r)
+      ctx.lineTo(x+a*r*.55,y+b*r)
+    }
+    ctx.strokeStyle='#18120fac';ctx.lineWidth=4;ctx.stroke()
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke()
+  }
   function unit(u){
     let {x,y}=project(u)
     if(x<-120||x>w+120||y<-120||y>h+120)return
@@ -102,21 +142,24 @@ export function view(game){
     if(selected){
       ctx.lineWidth=1.5
       for(let i=0;i<4;i++){
-        const a=(i+.5)*Math.PI/2,r=k*(u.tank?10:12)
+        const a=(i+.5)*Math.PI/2,r=k*(u.kind==='jeep'?5.9:u.tank?10:12)
         ctx.beginPath();ctx.ellipse(x,y,r,r*sin,0,a-.39,a+.39)
         ctx.strokeStyle='#101b19a6';ctx.lineWidth=3.2;ctx.stroke()
         ctx.strokeStyle=aqua;ctx.lineWidth=1.45;ctx.stroke()
       }
       if(u.path.length){
-        ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(x,y);ctx.strokeStyle=aqua+'b5'
+        ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(x,y);ctx.strokeStyle=(u.focus||u.attackMove?red:aqua)+'b5'
         let next
         for(const p of u.path){next=project(p);ctx.lineTo(next.x,next.y)}
-        ctx.stroke();ctx.setLineDash([]);circle(next.x,next.y,6,aqua)
+        ctx.stroke();ctx.setLineDash([]);circle(next.x,next.y,6,u.focus||u.attackMove?red:aqua)
       }
     }
+    if(u.team&&(u===state.hover||Array.from(state.selected).some(a=>a.hp&&a.focus===u))){
+      reticle(x,k<1?y:y-k*badgeHeight(u)-7,k<1?11:19,red)
+    }
     if(k<1){circle(x,y,5,color,true);return}
-    y-=k*(u.tank?9:10)+11
-    const status=u.tank?(!u.fuel?'SIN COMBUSTIBLE':u.truck?'CARGA '+u.cargo:!u.ammo?'SIN MUNICIÓN':selected?vehicles[u.kind][0]:''):u.dig?'CAVANDO '+Math.ceil(u.dig):u.aid?'AUXILIO':u.seeking?'A CUBIERTO':u.stress>.65?'SUPRIMIDA':!u.tank&&u.bay&&!u.moving?'TRINCHERA':''
+    y-=k*badgeHeight(u)+11
+    const status=u.seats&&selected&&u.fuel?(u.kind==='jeep'?'WILLYS':'CARGA '+u.cargo)+' · '+u.passengers+'/'+u.seats+' A BORDO':u.tank?(!u.fuel?'SIN COMBUSTIBLE':u.kind==='jeep'?(selected?'WILLYS · EXPLORACIÓN':''):u.truck?'CARGA '+u.cargo:!u.ammo?'SIN MUNICIÓN':selected?vehicles[u.kind][0]:''):u.dig?'CAVANDO '+Math.ceil(u.dig):u.aid?'AUXILIO':u.seeking?'A CUBIERTO':u.stress>.65?'SUPRIMIDA':!u.tank&&u.bay&&!u.moving?'TRINCHERA':''
     ctx.fillStyle='#151b18cf'
     ctx.fillRect(x-14,y-3,28,16)
     ctx.strokeStyle=color;ctx.lineWidth=1.35
@@ -126,6 +169,10 @@ export function view(game){
     ctx.stroke()
     ctx.fillStyle=u.hp/u.max<.32?red:color;ctx.fillRect(x-13,y+10,26*u.hp/u.max,2)
     if(!u.tank&&cover(u)){ctx.fillStyle='#bed784';ctx.fillRect(x+15,y,3,12)}
+    if(u.observe){
+      ctx.fillStyle='#201c13';ctx.fillRect(x-31,y-3,16,16)
+      ctx.fillStyle=gold;ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText('O',x-23,y+9)
+    }
     if(status&&k>1.85){
       ctx.font='bold 10px Arial';ctx.textAlign='center'
       const width=ctx.measureText(status).width+9
@@ -146,35 +193,44 @@ export function view(game){
     if(e.type==='art'){circle(x,y,k*58,red);return}
     if(e.type==='shot'){
       const dest=project({x:e.tx,z:e.tz})
+      const tip=e.tip??e.shooter?.muzzle
+      const start=tip?project(tip):{x,y}
+      const sy=start.y-(tip?(tip.y-surface(tip.x,tip.z))*cos:e.tank?4:2.6)*k
       ctx.lineWidth=e.tank?2:1
-      ctx.strokeStyle='#ffe191';ctx.beginPath();ctx.moveTo(x,y-(e.tank?4:2.6)*k);ctx.lineTo(dest.x,dest.y-2*k);ctx.stroke()
-      circle(x,y-(e.tank?4:2.6)*k,(e.tank?2.4:.9)*k,'#fff9b9',true)
+      if(!e.indirect){ctx.strokeStyle='#ffe191';ctx.beginPath();ctx.moveTo(start.x,sy);ctx.lineTo(dest.x,dest.y-2*k);ctx.stroke()}
+      if(!e.tip)circle(start.x,sy,(e.tank?2.4:.9)*k,'#fff9b9',true)
       return
     }
   }
-  function draw(){
+  function draw(alpha=1){
     adjust()
     const {x,z}=center,a=state.span/2,b=depth*sin/2
     Object.assign(cam,{left:-a,right:a,top:b,bottom:-b});cam.updateProjectionMatrix()
     const v=offset(0,2200*cos)
     cam.position.set(x+v.x,2200*sin+layout.elevation,z+v.z);cam.lookAt(x,layout.elevation,z)
-    light.update(center,layout)
+    light.update(center,layout,game.time)
+    trails.update(game.time)
     landscape.clock.value=game.time
+    const breeze=windAt(game.time+(alpha-1)/30)
     landscape.grass.visible=k>1.65
     landscape.details(k)
-    hazeLayers(game.time);works();buildings()
-    effects(game,center,layout.widthX,layout.widthZ)
+    works();buildings(k)
+    effects(game,center,layout.widthX,layout.widthZ,alpha)
     landscape.grove.update(game.time,center,layout.widthX,layout.widthZ,k)
+    landscape.leaves(breeze,center,layout.widthX,layout.widthZ,k)
     landscape.village.update(game.time)
     for(const u of game.units){
       if(!shapes[u.id])shapes[u.id]=model(scene,u)
-      shapes[u.id](game.time,k)
+      const near=Math.abs(u.x-x)<layout.widthX/2+95&&Math.abs(u.z-z)<layout.widthZ/2+95
+      shapes[u.id](game.time,k,near,alpha)
     }
+    landscape.water.reflect(renderer,cam,center,layout)
+    // The model workshop shares this renderer but uses its own OutputPass.
+    const previous=renderer.toneMapping
+    renderer.toneMapping=T.AgXToneMapping
     renderer.render(scene,cam)
+    renderer.toneMapping=previous
     ctx.clearRect(0,0,w,h)
-    const haze=ctx.createRadialGradient(w*.48,h*.44,h*.12,w*.5,h*.5,Math.max(w,h)*.63)
-    haze.addColorStop(0,'#16263500');haze.addColorStop(.72,'#1d2b3230');haze.addColorStop(1,'#101722a1')
-    ctx.fillStyle=haze;ctx.fillRect(0,0,w,h)
     if(winter||front.id==='normandia'){
       ctx.strokeStyle=winter?'#e8f4ff99':'#c5d5db33';ctx.lineWidth=winter?1.6:.68
       ctx.beginPath()
@@ -213,6 +269,13 @@ export function view(game){
     if(state.drag&&state.pointer){
       const {x,y}=state.drag,dx=state.pointer.x-x,dy=state.pointer.y-y
       ctx.fillStyle='#93e9ed20';ctx.strokeStyle=aqua;ctx.fillRect(x,y,dx,dy);ctx.strokeRect(x,y,dx,dy)
+    }
+    if(state.attack&&state.pointer){
+      const {x,y}=state.pointer
+      reticle(x,y,14,state.hover?red:gold)
+      ctx.fillStyle='#191912ed';ctx.fillRect(x-76,y+23,152,23)
+      ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillStyle=state.hover?red:gold
+      ctx.fillText(state.hover?'Concentrar fuego':'Avanzar y atacar',x,y+39)
     }
     if(state.art&&state.pointer){
       const {x,y}=state.pointer;circle(x,y,k*58,red);circle(x,y,k*58,'#ff745a24',true)

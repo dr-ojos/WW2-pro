@@ -1,56 +1,91 @@
-import {metre} from './scale.js'
+import {deepenShade} from './shade.js'
 import * as T from 'three'
-import {bake} from '../vendor/muster/core/bake.ts'
-import tiger from '../vendor/muster/assets/germany/tiger-i.asset.ts'
-import panther from '../vendor/muster/assets/germany/panther-g.asset.ts'
-import stug from '../vendor/muster/assets/germany/stug-iii-g.asset.ts'
-import churchill from '../vendor/muster/assets/uk/churchill-vii.asset.ts'
-import t34 from '../vendor/muster/assets/soviet/t-34-85.asset.ts'
-import truck from '../vendor/muster/assets/germany/opel-blitz.asset.ts'
-import pak from '../vendor/muster/assets/germany/pak-40.asset.ts'
-import {altitude} from './world.js'
+import {vehicle} from './armor.js'
+import {groundTracks,postContact} from './ground-contact.js'
+import {guns} from './operations.js'
+import {surface} from './world.js'
 import {cottage} from './village.js'
+import {wear} from './patina.js'
+import {sandbags} from './sandbags.js'
 import timber from '../assets/wood.jpg'
-import plaster from '../assets/plaster.jpg'
 import steel from '../assets/metal.jpg'
 
-const inventory={tiger,panther,stug,churchill,t34,truck,pak}
-const catalog=new Map()
-export function chassis(kind){
-  if(!catalog.has(kind)){
-    const assembly=new T.Group()
-    const base=inventory[kind].build({},{detail:'high'})
-    const rotating=!['stug','truck','pak'].includes(kind)
-    const head=rotating?base.children[kind==='churchill'?3:2]:new T.Group()
-    base.remove(head)
-    const upper=rotating?bake(head).group:head
-    upper.position.copy(head.position)
-    assembly.add(bake(base).group,upper)
-    assembly.scale.setScalar(metre)
-    assembly.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
-    catalog.set(kind,assembly)
-  }
-  return catalog.get(kind).clone()
-}
 const materials=new Map()
 const box=new T.BoxGeometry(),round=new T.CylinderGeometry(.5,.5,1,14),oval=new T.SphereGeometry(.5,20,10)
-const textures=[timber,plaster,steel].map(url=>{
+const textures=[timber,null,steel].map(url=>{
+  if(!url)return null
   const m=new T.TextureLoader().load(url);m.colorSpace=T.SRGBColorSpace;return m
 })
-function builder(group){
+
+// Sample the same weather field in model units on the sloping flysheet,
+// end panels and poured concrete. Keep seams attached to each part.
+function fieldMaterial(col,cloth){
+  const m=new T.MeshStandardMaterial({color:col,bumpMap:wear,bumpScale:cloth?.26:1.12,roughness:.96,
+    side:cloth?T.DoubleSide:T.FrontSide})
+  m.customProgramCacheKey=()=>cloth?'field-tent':'blockhouse'
+  m.onBeforeCompile=s=>{
+    deepenShade(s,cloth?.49:.6)
+    const v='varying vec2 panelUV; varying float lowerWall;\n'
+    s.vertexShader=v+s.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec3 part=position*vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));
+      panelUV=abs(normal.y)>.7?part.xz:abs(normal.x)>.7?part.zy:part.xy;
+      vBumpMapUv=panelUV*.081+fract(modelMatrix[3].xz*.117);
+      lowerWall=abs(normal.y)>.7?0.:max(0.,-position.y*2.);
+    `)
+    s.fragmentShader=v+s.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec4 stain=texture2D(bumpMap,vBumpMapUv);
+      vec3 grit=texture2D(bumpMap,vBumpMapUv*4.3).rgb;
+      float dirt=smoothstep(.49,.69,stain.r*.77+grit.g*.23+.21*lowerWall);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.29,.237,.18),dirt);
+      diffuseColor.rgb*=.58+.74*stain.g+.17*grit.b;
+      ${cloth?`
+        float u=panelUV.x/5.4;
+        float seam=1.-smoothstep(.007,.026,abs(fract(u+.5)-.5));
+        float fold=cos(u*6.283+.31*sin(panelUV.y*.69));
+        diffuseColor.rgb*=.86+.14*fold+.068*cos(u*25.13+stain.r*3.)-.41*seam;
+      `:`
+        float crack=(1.-stain.a)*smoothstep(.44,.58,grit.g);
+        float board=abs(fract(panelUV.y*.58)-.5);
+        float joint=smoothstep(.459,.498,board)*(1.-smoothstep(.1,.4,fwidth(panelUV.y)));
+        diffuseColor.rgb*=1.-.44*crack-.24*joint-.27*lowerWall;
+        diffuseColor.rgb*=.43+1.07*grit.b;
+      `}
+    `)
+  }
+  return m
+}
+function builder(group,cloth=false){
   return (col,x,y,z,w,h,d,tex=-1,ry=0,rz=0,rx=0,geo=box)=>{
-    const key=col+' '+tex
-    if(!materials.has(key))materials.set(key,new T.MeshStandardMaterial({color:col,map:textures[tex]||null,roughness:.81}))
+    const key=col+' '+tex+(cloth&&tex===1?' cloth':'')
+    if(!materials.has(key))materials.set(key,tex===1?fieldMaterial(col,cloth):
+      new T.MeshStandardMaterial({color:col,map:textures[tex]||null,roughness:.81}))
     const m=new T.Mesh(geo,materials.get(key))
     m.scale.set(w,h,d);m.position.set(x,y,z);m.rotation.set(rx,ry,rz,'YXZ')
     m.castShadow=m.receiveShadow=true;group.add(m)
     return m
   }
 }
-function post(kind){
-  const root=new T.Group(),part=builder(root)
+function post(site,id){
+  const {kind}=site
+  const root=new T.Group(),part=builder(root,kind!=='bunker')
   const iron=0x716955,tan=0xb8a87a,black=0x242823
-  if(kind==='pak')root.add(chassis('pak'))
+  if(guns[kind]){
+    const piece=vehicle(kind,id)
+    root.add(piece)
+    root.userData.contact=groundTracks(root)
+    // Find the centre of the muzzle from the front rim in model metres.
+    const hull=piece.children[0],front=new T.Box3().setFromObject(hull,true).max.z
+    let lo=Infinity,hi=-Infinity
+    for(const mesh of hull.children){
+      const pos=mesh.geometry.attributes.position
+      for(let i=0;i<pos.count;i++)if(pos.getZ(i)>front-.035){
+        lo=Math.min(lo,pos.getY(i));hi=Math.max(hi,pos.getY(i))
+      }
+    }
+    root.userData.tip=new T.Vector3(0,(lo+hi)/2,front)
+  }
   else if(kind==='wire'){
     for(let i=-3;i<=3;i++)part(iron,0,1.8,i*4,.46,4.6,.4,0,0,i*.08)
     for(let i=0;i<3;i++)part(black,0,1+i,0,.16,.15,25)
@@ -67,7 +102,10 @@ function post(kind){
     part(0x969080,0,6.5,0,26,2.7,19,1)
     for(const s of [-1,1])part(iron,0,4.8,s*7,24,2.4,2,1)
     part(black,13,4.7,0,10,.61,.6)
-    for(let i=0;i<9;i++)part(0x807e57,-10+i*2.5,7.9,6,3,1.5,2,0,i*.3)
+    const parapet=sandbags(site,0,true)
+    parapet.rotation.y=Math.PI/2
+    parapet.position.set(0,7.85,6.6)
+    root.add(parapet)
   }else if(kind==='workshop'){
     const building=cottage(2);root.add(building)
     for(let i=-1;i<=1;i++)part(iron,5+i*3,1.66,11,2.9,3.8,3,2,0,0,0,round)
@@ -80,7 +118,7 @@ function post(kind){
     for(let i=-3;i<=3;i++)part(iron,i*3,1.75,-4,3,4,3,2,0,0,0,round)
   }else{
     const hospital=kind==='hospital',canvas=hospital?0xdedcc4:0x7d835a
-    part(canvas,0,1.5,0,22,8,15,1)
+    const wall=part(canvas,0,1.5,0,22,8,15,1)
     for(const s of [-1,1]){
       part(canvas,0,7.35,s*4,23,.48,9,1,0,0,s*.47)
       for(let j=-2;j<=2;j++)part(iron,j*5.4,2.4,8.65*s,.15,6.5,.15,-1,0,0,-s*.36)
@@ -95,7 +133,8 @@ function post(kind){
       const g=new T.BufferGeometry()
       g.setAttribute('position',new T.Float32BufferAttribute([11*side,5.4,-8,11*side,9.4,0,11*side,5.4,8],3))
       g.computeVertexNormals()
-      const m=new T.Mesh(g,new T.MeshStandardMaterial({color:canvas,side:T.DoubleSide}))
+      const m=new T.Mesh(g,wall.material)
+      m.castShadow=m.receiveShadow=true
       root.add(m)
     }
   }
@@ -125,17 +164,27 @@ function aircraft(kind){
 }
 export function installations(scene,game){
   const placed=new Map(),airborne=new Map()
-  return ()=>{
+  return k=>{
     for(const b of game.posts){
       if(!placed.has(b)){
-        const m=post(b.kind);scene.add(m);placed.set(b,m)
-        m.position.set(b.x,altitude(b.x,b.z),b.z)
+        const m=post(b,placed.size);scene.add(m);placed.set(b,m)
+        m.userData.footprint=postContact(scene,b)
+        m.position.set(b.x,surface(b.x,b.z),b.z)
       }
       const m=placed.get(b)
       m.visible=b.hp>0
-      m.position.y=altitude(b.x,b.z)-b.left/b.total*5
-      if(b.kind==='pak')m.rotation.y=Math.PI/2-b.aim
+      m.position.y=surface(b.x,b.z)-b.left/b.total*5
+      if(guns[b.kind]){
+        const piece=m.children[0]
+        piece.rotation.y=Math.PI/2-b.aim
+        m.userData.contact()
+        piece.userData.crew(game.time,b,k)
+        m.children[1].visible=!b.left
+        b.muzzle??=new T.Vector3()
+        piece.localToWorld(b.muzzle.copy(m.userData.tip))
+      }
       if(b.kind==='bunker')m.rotation.y=-b.aim
+      m.userData.footprint?.(m.rotation.y)
     }
     for(const f of game.flights){
       if(!airborne.has(f)){

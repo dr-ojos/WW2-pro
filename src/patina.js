@@ -1,51 +1,38 @@
+import {fissures,wallColor,wallNormal,joineryEdges} from './facade.js'
 import {deepenShade} from './shade.js'
-import * as T from 'three'
-import {random} from './world.js'
+import {wear} from './weather-map.js'
 import {winter,desert} from './theaters.js'
-
-// A tileable height field. Different frequencies describe broad damp areas,
-// eroded edges, fine grit and hairline cracks. Shared by every village.
-function weatherMap(){
-  const n=512,r=random(936),data=new Uint8Array(n*n*4)
-  const layers=[4,8,16,32,64,128,256].map(size=>{
-    const grid=Float32Array.from({length:size*size},r)
-    const get=(x,y)=>grid[(y%size)*size+x%size]
-    return (u,v)=>{
-      const a=u*size,b=v*size,x=Math.floor(a),y=Math.floor(b)
-      const s=a-x,t=b-y,f=s*s*(3-2*s),g=t*t*(3-2*t)
-      return (1-g)*(get(x,y)*(1-f)+get(x+1,y)*f)+g*(get(x,y+1)*(1-f)+get(x+1,y+1)*f)
-    }
-  })
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const u=x/n,v=y/n,i=4*(y*n+x)
-    const [a,b,c,d,e,f,h]=layers.map(fn=>fn(u,v))
-    data[i]=255*(a*.35+b*.23+c*.16+d*.1+e*.07+f*.05+h*.04)
-    data[i+1]=255*(a*.2+c*.28+e*.26+h*.26)
-    data[i+2]=255*(h*.3+f*.2+e*.19+r()*.31)
-    data[i+3]=255*Math.min(1,Math.abs(a*.72+b*.18+d*.07+e*.03-.49)*90)
-  }
-  const tex=new T.DataTexture(data,n,n)
-  tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.minFilter=T.LinearMipMapLinearFilter;tex.magFilter=T.LinearFilter
-  tex.generateMipmaps=true;tex.anisotropy=4;tex.needsUpdate=true
-  return tex
-}
-export const wear=weatherMap()
+export {wear}
 
 export function weatherBuildings(mats){
   mats.forEach((m,kind)=>{
+    const wall=kind===1||kind===2
     m.customProgramCacheKey=()=> 'farm-'+kind
     m.onBeforeCompile=s=>{
-      deepenShade(s,kind===1?.58:kind===3?.44:.49)
+      if(kind===0||kind===4)joineryEdges(s)
+      if(kind===1){
+        s.uniforms.faults={value:fissures}
+        s.vertexShader='attribute float coat; varying float layer;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nlayer=coat;')
+        s.fragmentShader='uniform sampler2D faults; varying float layer;\n'+s.fragmentShader
+      }
+      deepenShade(s,wall?.58:kind===3?.44:.49)
       s.uniforms.weather={value:wear}
       s.uniforms.undercoat={value:mats[2].map}
       s.uniforms.masonry={value:mats[2].normalMap}
-      s.vertexShader='varying vec3 localP; varying vec3 localN; varying vec2 seedUV;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+      const clearance=wall?'varying float clearance; ':''
+      s.vertexShader=clearance+(wall?'attribute float eaveDistance; ':'')+'varying vec3 localP; varying vec3 localN; varying vec2 seedUV;\n'+s.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         localP=position; localN=normal;
         seedUV=fract(modelMatrix[3].xz*vec2(.0713,.162));
+        ${wall?'clearance=eaveDistance;':''}
+        ${wall?'vMapUv+=seedUV; vNormalMapUv+=seedUV;':''}
+        ${kind===3?`
+          vec2 grid=vec2(22.,12.);
+          vec2 offset=floor(seedUV*grid)/grid;
+          vMapUv+=offset; vNormalMapUv+=offset;
+        `:''}
       `)
-      s.fragmentShader='varying vec3 localP; varying vec3 localN; varying vec2 seedUV; uniform sampler2D weather,undercoat,masonry;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+      s.fragmentShader=clearance+'varying vec3 localP; varying vec3 localN; varying vec2 seedUV; uniform sampler2D weather,undercoat,masonry;\n'+s.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec2 uvStone=abs(localN.x)>.64?localP.zy:localP.xy;
         if(abs(localN.y)>.61)uvStone=localP.xz;
@@ -57,70 +44,77 @@ export function weatherBuildings(mats){
         float gutter=texture2D(weather,stainUV*vec2(4.9,.42)).g;
         float drain=smoothstep(.41,.72,gutter)*smoothstep(.39,.69,patchy.g);
         float wetness=damp*.57+drain*.42;
-        float chip=patchy.r*.76+grit.g*.24+damp*.117+drain*.04;
         if(abs(localN.z)>.92){
           float sill=mod(localP.x+14.,6.)-3.;
           float fall=max(0.,3.35-yWall);
           float streaks=1.-smoothstep(.11,.46,abs(abs(sill)-1.55)+.2*grit.g);
           wetness+=streaks*step(yWall,3.35)*(.57-.12*fall);
         }
-        float peel=smoothstep(.588,.612,chip);
         vec2 brickUV=uvStone/10.5+seedUV;
         vec3 aged=diffuseColor.rgb;
+        float lot=fract(dot(seedUV,vec2(4.37,7.11))+12.5*seedUV.x*seedUV.y);
         #if ${kind} == 1
-          vec3 fired=texture2D(undercoat,brickUV).rgb*vec3(.87,.63,.51);
-          aged=mix(aged,vec3(.31,.256,.192)*(.61+grit.g),smoothstep(.55,.59,chip));
-          aged=mix(aged,fired,peel);
-          aged*=1.-.48*(1.-patchy.a)*smoothstep(.36,.7,grit.r);
+          ${kind===1?wallColor:''}
         #endif
         #if ${kind} == 3
-          float moss=smoothstep(.48,.725,patchy.r*.72+grit.g*.28);
-          float soot=1.-smoothstep(1.,4.8,length(localP.xz-vec2(-11.,2.))+grit.r);
-          aged*=1.-soot*.63;
-          aged*=.64+.61*patchy.g;
-          aged=mix(aged,vec3(.064,.077,.036)*(.34+grit.b),moss*.84);
-          aged*=.62+.69*grit.r;
+          // Colour changes follow individual pans. Dirt and moss instead
+          // spread across neighbours, following wet seams and the roof plane.
+          vec2 sampleCell=vMapUv*vec2(22.,12.);
+          vec2 inTile=fract(sampleCell);
+          float batch=fract(sin(dot(floor(sampleCell),vec2(37.3,18.7))+lot)*827.1);
+          float value=dot(aged,vec3(.34,.55,.11));
+          vec3 slate=value*mix(vec3(.74,1.04,1.26),vec3(1.,1.01,1.04),batch*.84);
+          vec3 clay=value*mix(vec3(2.06,.61,.258),vec3(1.62,.92,.45),.67*batch+.33*lot);
+          float cold=step(vColor.r,vColor.b);
+          aged=mix(clay,slate,cold);
+          aged*=mix(.96,1.21,cold)*(.72+.54*batch)*(.89+.28*lot);
+          float seam=1.-smoothstep(.08,.21,min(inTile.x,1.-inTile.x));
+          float overlap=smoothstep(.71,.92,inTile.y);
+          float runoff=smoothstep(6.,11.45,abs(localP.z));
+          float soot=1.-smoothstep(1.25,4.4,length(localP.xz-vec2(-11.,2.))+grit.r);
+          vec2 roofUV=(localP.xz+vec2(.0,abs(localP.y)*.14))*.093+seedUV;
+          vec3 growth=texture2D(weather,roofUV).rgb;
+          vec3 fleck=texture2D(weather,roofUV*6.2).rgb;
+          float wet=growth.r*.72+growth.g*.16+fleck.g*.12+.098*runoff+.052*soot;
+          float moss=smoothstep(.588,.69,wet+.062*seam+.053*overlap+.108*(lot-.5));
+          ${desert?'moss*=.045;':''}
+          float lichen=smoothstep(.645,.724,fleck.g)*smoothstep(.49,.66,wet);
+          aged*=1.-soot*.58-runoff*.11;
+          aged*=.62+.76*growth.g;
+          aged=mix(aged,vec3(.123,.124,.037)*(.09+1.28*fleck.b)*(.32+growth.g),moss*.85);
+          aged=mix(aged,vec3(.35,.343,.224),lichen*.46);
+          float rimLight=1.-smoothstep(.09,.157,inTile.y);
+          aged*=(1.-.67*overlap)*(1.-.46*seam)*(1.+.28*rimLight);
           ${winter?'aged=mix(aged,vec3(.58,.66,.72),smoothstep(.32,.64,patchy.g)*max(0.,localN.y));':''}
         #else
           aged*=mix(vec3(1.),vec3(.32,.37,.29),wetness);
           aged*=.55+.84*patchy.r;
         #endif
+        #if ${kind} == 3
+          aged*=vec3(.86,.91,.96);
+        #else
+          #if ${kind} == 1 || ${kind} == 2
+            float eaves=1.-smoothstep(.0,2.15,abs(clearance));
+            aged*=1.-.53*eaves;
+          #endif
+          // Recessed walls and the underside of overhangs see little sky.
+          aged*=.66+.34*smoothstep(-.86,.25,localN.y);
+          aged*=.61+.39*smoothstep(0.,2.8,yWall);
+        #endif
         float edge=smoothstep(.61,.95,grit.b);
-        diffuseColor.rgb=aged*(.65+.68*patchy.b+edge*.35)*(.85+seedUV.x*.25);
+        diffuseColor.rgb=aged*(.67+.59*patchy.b+edge*.14)*(.85+seedUV.x*.25);
       `)
-      if(kind===1)s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`
-        #include <normal_fragment_maps>
-        vec3 brickNormal=texture2D(masonry,brickUV).rgb*2.-1.;
-        normal=normalize(mix(normal,tbn*brickNormal,peel));
-        vec2 bevel=vec2(dFdx(peel),dFdy(peel));
-        normal=normalize(normal+vec3(bevel*.54,0.));
+      if(kind===4)s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor=max(.81,roughnessFactor);
       `)
+      if(wall||kind===3)s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        // Rain darkens exposed surfaces. Moss and the lime crust stay matte.
+        ${wall?'roughnessFactor=.97-.19*clamp(wetness,0.,1.);':
+          'roughnessFactor=mix(.89-.14*runoff,.98,moss);'}
+      `)
+      if(kind===1)s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',wallNormal)
     }
   })
-}
-
-// Two overlapping low mist layers in world space. Roofs and tree crowns
-// intersect them naturally because the depth test is left on.
-export function atmosphere(scene){
-  const layers=[9,38].map((y,i)=>{
-    const clock={value:0}
-    const mat=new T.ShaderMaterial({
-      transparent:true,depthWrite:false,uniforms:{noiseTex:{value:wear},time:clock},
-      vertexShader:`varying vec2 p;void main(){
-        p=(modelMatrix*vec4(position,1.)).xz;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-      fragmentShader:`uniform sampler2D noiseTex; uniform float time; varying vec2 p;
-      void main(){
-        vec2 q=p/vec2(510.,290.)-vec2(.008,.003)*time;
-        float bank=texture2D(noiseTex,q).r*.76+texture2D(noiseTex,q*2.3).r*.24;
-        float a=.016+smoothstep(.35,.74,bank)*${i?'.086':'.14'};
-        gl_FragColor=vec4(${desert?'vec3(.77,.65,.48)':'vec3(.64,.69,.72)'},a);
-      }`
-    })
-    const mesh=new T.Mesh(new T.PlaneGeometry(5400,4300),mat)
-    mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.renderOrder=2;scene.add(mesh)
-    return clock
-  })
-  return time=>{layers[0].value=time;layers[1].value=1.6*time+154}
 }

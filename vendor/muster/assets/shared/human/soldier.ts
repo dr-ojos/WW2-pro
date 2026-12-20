@@ -279,6 +279,7 @@ export function buildSoldier(spec: SoldierSpec): SoldierBuild {
   const H = heavy;
   const root = new THREE.Group();
   root.name = 'soldier';
+  root.userData.bindPose = { sk: H.pose.sk, muzzle: spec.weapon?.muzzle, butt: spec.weapon?.shoulder }; // Retain the fitted joints for the offline infantry baker.
   const addClone = (m: THREE.Mesh) => {
     const c = new THREE.Mesh(m.geometry, m.material);
     c.name = m.name;

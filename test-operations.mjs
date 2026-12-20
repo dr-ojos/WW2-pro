@@ -10,7 +10,7 @@ const start=g.stock
 assert.equal(g.request('t34'),false)
 assert.equal(g.request('infantry'),false)
 assert.equal(g.stock,start)
-for(const [kind,x,y] of [['pak',600,210],['hospital',440,235],['workshop',696,623],['barracks',280,235],['depot',360,300]]){
+for(const [kind,x,y] of [['pak',600,235],['hospital',440,235],['workshop',696,623],['barracks',280,235],['depot',360,300]]){
   const p=camera.ground(x,y)
   assert(g.request(kind,p),kind)
   assert(!g.request(kind,p))
@@ -67,3 +67,43 @@ assert(squad.men.some(p=>p.ammo<p.capacity&&p.xp>0))
 assert(new Set(squad.men.map(p=>p.cd)).size===5)
 assert(new Set(squad.men.map(p=>p.morale)).size>1)
 console.log('Construcción, refuerzos, logística, aviación, defensas y decisiones individuales correctas')
+
+const fleet=battle()
+for(const kind of ['cromwell','is2'])assert(!fleet.request(kind))
+assert(fleet.request('workshop',camera.ground(696,623)))
+advance(fleet,11)
+fleet.stock=999
+const arrivals=[]
+for(const kind of ['jeep','zis5','truck','cromwell','is2']){
+  assert(fleet.request(kind))
+  const u=fleet.units.at(-1)
+  assert.equal(u.kind,kind)
+  assert(arrivals.every(v=>Math.hypot(v.x-u.x,v.z-u.z)>=18))
+  arrivals.push(u)
+}
+const [scout,lorry,opel,cruiser,heavy]=arrivals
+assert.equal(scout.capacity,0)
+assert(scout.speed>opel.speed&&lorry.cargo>opel.cargo)
+assert(cruiser.speed>heavy.speed&&heavy.max>cruiser.max)
+Object.assign(lorry,{x:-870,z:0})
+Object.assign(scout,{x:-840,z:0,fuel:20})
+advance(fleet,2)
+assert(scout.fuel>20&&lorry.cargo<125&&scout.ammo===0)
+for(const kind of ['zis3','m2a1','qf25']){
+  const sim=battle()
+  const p=camera.ground(696,623)
+  assert(sim.request(kind,p))
+  advance(sim,11)
+  const enemy=sim.units[13],post=sim.posts[0],hp=enemy.hp
+  Object.assign(enemy,{x:p.x-(kind==='zis3'?0:380),z:p.z,visible:true,cd:10})
+  post.cd=0
+  sim.step(1/30)
+  assert(post.cd>0)
+  if(kind!=='zis3'){
+    assert.equal(enemy.hp,hp)
+    assert.equal(sim.shells.length,1)
+    advance(sim,2.25)
+  }
+  assert(enemy.hp<hp,kind)
+}
+console.log('Reconocimiento, parque móvil, cañón y fuego indirecto correctos')

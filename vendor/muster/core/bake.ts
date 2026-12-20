@@ -153,6 +153,8 @@ export function computeEdgeAttribute(g: THREE.BufferGeometry): void {
 export interface BakeOptions {
   /** Skip edge computation (e.g. for very dense SDF meshes where it adds little). */
   edges?: boolean;
+  /** Attach per-part attributes in the baked coordinate frame before merging. */
+  annotate?: (mesh: THREE.Mesh, instance: number, geometry: THREE.BufferGeometry) => void;
 }
 
 /**
@@ -187,14 +189,17 @@ export function bake(root: THREE.Object3D, opts: BakeOptions = {}): { group: THR
       }
     } else matrices.push(rel);
     if (mesh.userData.noEdge) mats.forEach((m) => noEdge.add(m));
-    for (const mtx of matrices) {
+    for (const [instance, mtx] of matrices.entries()) {
       if (mats.length === 1 || !mesh.geometry.groups.length) {
         const g = prepare(mesh.geometry, mtx);
+        opts.annotate?.(mesh, instance, g);
         push(byMat, mats[0], g);
       } else {
         for (const grp of mesh.geometry.groups) {
           const sub = subGeometry(mesh.geometry, grp.start, grp.count);
-          push(byMat, mats[grp.materialIndex ?? 0], prepare(sub, mtx));
+          const g = prepare(sub, mtx);
+          opts.annotate?.(mesh, instance, g);
+          push(byMat, mats[grp.materialIndex ?? 0], g);
         }
       }
     }
