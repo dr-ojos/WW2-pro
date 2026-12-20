@@ -14,9 +14,10 @@ export function defensiveLines(){
   return bays
 }
 export function canDig(p,bays){
-  if(road(p.x,p.z)||altitude(p.x,p.z)>4)return false
+  if(road(p.x,p.z))return false
+  const base=altitude(p.x,p.z)
   for(const dz of [-15,0,15]){
-    if(Math.abs(p.x-river(p.z+dz))<75||altitude(p.x,p.z+dz)>4)return false
+    if(Math.abs(p.x-river(p.z+dz))<75||Math.abs(altitude(p.x,p.z+dz)-base)>4)return false
   }
   return !bays.some(b=>Math.abs(p.x-b.x)<21&&Math.abs(p.z-b.z)<29)
     && !houses.some(b=>Math.abs(p.x-b.x)<b.w/2+12&&Math.abs(p.z-b.z)<b.h/2+16)

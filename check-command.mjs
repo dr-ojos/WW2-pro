@@ -26,7 +26,7 @@ try{
     console.log(id,message)
     assert.match(message,/construcción|posición|aproximación/)
   }
-  await order('pak',600,235)
+  await order('pak',600,210)
   await order('hospital',440,235)
   await order('workshop',696,623)
   await order('truck')

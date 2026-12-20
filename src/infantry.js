@@ -1,3 +1,4 @@
+import {deepenShade} from './shade.js'
 import {metre} from './scale.js'
 import {detailTexture} from '../vendor/muster/core/materials/textures.ts'
 import * as T from 'three'
@@ -54,6 +55,7 @@ function rig(mat,gait){
     shader.uniforms.gait={value:gait}
     shader.vertexShader='uniform vec4 gait; attribute float cloth; varying float weave; varying vec3 clothPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n weave=cloth; clothPos=position;\n'+motion)
     if(mat.isMeshStandardMaterial){
+      deepenShade(shader,'mix(.4,.73,smoothstep(.62,.87,weave))')
       shader.uniforms.weft={value:detailTexture('twill')}
       shader.uniforms.grain={value:detailTexture('soil')}
       shader.fragmentShader='uniform sampler2D weft,grain; varying vec3 clothPos; varying float weave;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=weave;').replace('#include <color_fragment>',`

@@ -59,8 +59,7 @@ export function studio(view){
     <input hidden type="file" id="choose" accept=".json">
     <div id="feedback"></div>
     <div class="strip"><button id="cancel">Cancelar</button><button id="apply" class="apply">Aplicar al juego</button></div></aside>`
-  const {renderer,scene,sun,landscape}=view
-  const hemi=scene.children.find(o=>o.isHemisphereLight)
+  const {renderer,scene,light,landscape}=view
   let art,library=stored(libraryKey,{}),working,active=false,index=0,original=false,old,rig
   try{art=validate(stored(currentKey,presets[winter?'Frente helado':desert?'Polvo del sur':'Cielo de plomo']))}catch{art=structuredClone(defaults)}
   function setLighting(s,h,values){
@@ -70,7 +69,7 @@ export function studio(view){
   function update(){
     dirty=true
     const values=active&&!original?working:art
-    setLighting(sun,hemi,values)
+    light.apply(values)
     if(rig)setLighting(rig.sun,rig.hemi,{...values,ambient:values.ambient*.62})
     landscape.apply(values)
     finish(0,values);finish(1,values)

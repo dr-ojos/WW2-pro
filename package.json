@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --legal-comments=eof --loader:.jpg=dataurl --loader:.png=dataurl --loader:.bin=binary --outfile=frente.js",
-    "test": "node test-field.mjs && node test-operations.mjs && node test-fronts.mjs && node test.mjs",
+    "test": "node test-terrain-light.mjs && node test-field.mjs && node test-operations.mjs && node test-fronts.mjs && node test.mjs",
     "test:field": "node check-field.mjs",
     "test:command": "node check-command.mjs",
     "test:houses": "node check-houses.mjs",

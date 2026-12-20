@@ -10,7 +10,7 @@ const start=g.stock
 assert.equal(g.request('t34'),false)
 assert.equal(g.request('infantry'),false)
 assert.equal(g.stock,start)
-for(const [kind,x,y] of [['pak',600,235],['hospital',440,235],['workshop',696,623],['barracks',280,235],['depot',360,300]]){
+for(const [kind,x,y] of [['pak',600,210],['hospital',440,235],['workshop',696,623],['barracks',280,235],['depot',360,300]]){
   const p=camera.ground(x,y)
   assert(g.request(kind,p),kind)
   assert(!g.request(kind,p))

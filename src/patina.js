@@ -1,3 +1,4 @@
+import {deepenShade} from './shade.js'
 import * as T from 'three'
 import {random} from './world.js'
 import {winter,desert} from './theaters.js'
@@ -35,6 +36,7 @@ export function weatherBuildings(mats){
   mats.forEach((m,kind)=>{
     m.customProgramCacheKey=()=> 'farm-'+kind
     m.onBeforeCompile=s=>{
+      deepenShade(s,kind===1?.58:kind===3?.44:.49)
       s.uniforms.weather={value:wear}
       s.uniforms.undercoat={value:mats[2].map}
       s.uniforms.masonry={value:mats[2].normalMap}

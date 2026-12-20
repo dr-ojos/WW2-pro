@@ -1,3 +1,6 @@
+import {wear} from './patina.js'
+import {terrainLight} from './terrain-light.js'
+import {deepenShade} from './shade.js'
 import {wireHeight,wireOffsets} from './scale.js'
 import {yard,power} from './farm.js'
 import {winter,desert,front} from './theaters.js'
@@ -45,8 +48,11 @@ function ground(scene,shadows,bays){
   for(let i=0;i<97;i++){
     const x=rand()*W-1800,z=rand()*H-1200,w=95+rand()*245,h=60+rand()*150
     if(Math.abs(x-river(z))<300)continue
-    c.save();c.translate(x,z);c.rotate(rand()*.3-.15)
-    c.fillStyle=rand()<.48?'#f7c400a9':'#49ec0099';c.fillRect(-w/2,-h/2,w,h)
+    // Keep the same random sequence for road wear and craters in every climate.
+    const angle=rand()*.3-.15,fill=rand()<.48?'#f7c400a9':'#49ec0099'
+    if(desert)continue
+    c.save();c.translate(x,z);c.rotate(angle)
+    c.fillStyle=fill;c.fillRect(-w/2,-h/2,w,h)
     c.fillStyle='#0e370044'
     for(let j=0;j<w;j+=3.5)c.fillRect(j-w/2,-h/2,1.35,h)
     c.restore()
@@ -57,10 +63,12 @@ function ground(scene,shadows,bays){
     for(let x=-1710;x<1660;x+=190+detail()*120){
       const z=site.z+side*(123+detail()*35)
       if(Math.abs(x-river(z))<260)continue
+      const angle=detail()*.33-.18,w=130+detail()*86,h=95+detail()*105
+      const fill=detail()<.52?'#72e200ad':'#91a000bd'
+      if(desert)continue
       c.save()
-      c.translate(x,z);c.rotate(detail()*.33-.18)
-      const w=130+detail()*86,h=95+detail()*105
-      c.fillStyle=detail()<.52?'#72e200ad':'#91a000bd'
+      c.translate(x,z);c.rotate(angle)
+      c.fillStyle=fill
       c.fillRect(-w/2,-h/2,w,h)
       for(let a=-w/2;a<w/2;a+=3.7){
         c.fillStyle='#2d430043';c.fillRect(a,-h/2,1.3,h)
@@ -161,8 +169,16 @@ function ground(scene,shadows,bays){
   const g=texture(grass),d=texture(dirt),m=texture(mud)
   const clock={value:0}
   mat.onBeforeCompile=s=>{
-    Object.assign(s.uniforms,{mudTex:{value:m},grassTex:{value:g},soilTex:{value:d},time:clock})
-    s.fragmentShader='uniform sampler2D grassTex,soilTex,mudTex;uniform float time;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+    deepenShade(s,.3,true)
+    // Use the undeformed land normal, before the fine-grained soil normal map.
+    const slope='varying float steepness;\n'
+    s.vertexShader=slope+s.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      steepness=length(normal.xy);
+    `)
+    s.fragmentShader=slope+s.fragmentShader
+    Object.assign(s.uniforms,{wearTex:{value:wear},mudTex:{value:m},grassTex:{value:g},soilTex:{value:d},time:clock})
+    s.fragmentShader='uniform sampler2D wearTex,grassTex,soilTex,mudTex;uniform float time;\n'+s.fragmentShader.replace('#include <map_fragment>',`
       vec2 erosion=texture2D(mudTex,vMapUv*vec2(32.,21.)).rg;
       vec3 mask=texture2D(map,vMapUv+(erosion-.2)*vec2(.0019,.0027)).rgb;
       vec2 coord=vMapUv*vec2(100.,66.667);
@@ -191,6 +207,15 @@ function ground(scene,shadows,bays){
       ${winter?`float frost=smoothstep(.23,.68,mask.g+.34*meadow.r-mask.r*.57);
         base=mix(base,vec3(.63,.71,.78)*(.61+.64*earth.r+.34*meadow.r),frost*.93);
         water*=vec3(.84,.95,1.3);`:desert?`base=mix(base,vec3(.56,.39,.23)*(.54+earth.r+patches*.39),.65*mask.g+.19);water*=vec3(2.2,1.25,.74);`:front.id==='este'?`base*=vec3(.85,.79,.73);base=mix(base,earth*.41,.36);`:''}
+      vec3 field=texture2D(wearTex,coord*.127).rgb;
+      vec3 sod=texture2D(wearTex,coord*.639+field.rg*.13).rgb;
+      vec3 grit=texture2D(wearTex,coord*2.43).rgb;
+      // Loose soil breaks through on steep faces. Keep gravel roads clear.
+      float chips=.48*(sod.r-.5)+.63*(field.g-.5)+.36*(grit.b-.5);
+      float exposed=smoothstep(.21,.48,steepness+chips)*(1.-blend);
+      vec3 scree=mix(clay,earth,.45)*(.14+1.52*grit.b+.76*(sod.g-.5));
+      ${desert?`scree=mix(scree,vec3(.36,.21,.11)*(.38+1.28*grit.g),.64);`:''}
+      base=mix(base,scree,exposed*${desert?'.77':winter?'.45':'.61'});
       diffuseColor.rgb*=mix(base,water,smoothstep(.18,.76,mask.b));
     `)
   }
@@ -199,6 +224,7 @@ function ground(scene,shadows,bays){
   for(let i=0;i<pos.count;i++)pos.setZ(i,altitude(pos.getX(i),-pos.getY(i)))
   plane.computeVertexNormals()
   const mesh=new T.Mesh(plane,mat)
+  terrainLight(mesh)
   mesh.rotation.x=-Math.PI/2;mesh.receiveShadow=true;scene.add(mesh)
   clock.material=mat
   return clock
@@ -225,6 +251,7 @@ export function terrain(scene,bays){
   const box=new T.BoxGeometry()
   const basic=new T.MeshStandardMaterial({roughness:.94}),leaves=atlas(trees),village=villageScene(scene),plants=[]
   const masonry=new T.MeshStandardMaterial({map:texture(brick)})
+  masonry.onBeforeCompile=s=>deepenShade(s,.64)
   masonry.map.repeat.set(1,1)
   const deck=new T.MeshStandardMaterial({map:texture(timber)})
   deck.map.repeat.set(8,3)

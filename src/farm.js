@@ -1,3 +1,4 @@
+import {deepenShade} from './shade.js'
 import {poleHeight,poleDiameter,upperArm,wireOffsets} from './scale.js'
 import * as T from 'three'
 import {random,altitude,lane} from './world.js'
@@ -23,6 +24,7 @@ export const lumber=new T.MeshStandardMaterial({...timberMaps,roughness:.96})
 // Each board samples a single strip from the scan. Orient the grain along
 // the long dimension and sample a different strip for each piece.
 lumber.onBeforeCompile=s=>{
+  deepenShade(s,.56)
   s.uniforms.wearMap={value:wear}
   s.vertexShader='varying vec3 ageP;\n'+s.vertexShader.replace('#include <uv_vertex>',`
     #include <uv_vertex>
@@ -59,19 +61,19 @@ const iron=0xb4aaa0,brown=0xe4c191,pale=0xffebc7
 export const orientation=(x,z)=>Math.sin(x*1.3)*.24+Math.sin(z*.45)*.11
 
 export function power(put,x,z,lean,broken,n){
-  const base=altitude(x,z),h=broken?6.5:poleHeight
+  const timber=0x806345,base=altitude(x,z),h=broken?6.5:poleHeight
   function piece(y,oz,w,height,d,col,geo=box,mat=oxide,rx=0,ox=0){
     const px=x-y*lean+ox,pz=z+oz
     put(px,base+y-altitude(px,pz),pz,w,height,d,col,rx,0,lean,geo,mat)
   }
-  piece(h/2-.4,0,poleDiameter,h+.8,poleDiameter,pale,pole,lumber)
+  piece(h/2-.4,0,poleDiameter,h+.8,poleDiameter,timber,pole,lumber)
   for(const y of [1,1.5,4.3])piece(y,0,poleDiameter*1.04,.13,poleDiameter*1.04,iron,round)
   if(broken){
     for(let i=0;i<5;i++)piece(h+.22+i%3*.37,.17*Math.sin(i*3),.1,1+i%3*.49,.11,brown,box,lumber,.12*Math.sin(i),.16*Math.cos(i))
     return
   }
   for(const y of [upperArm-2.2,upperArm]){
-    piece(y,0,.34,.32,5.93,pale,box,lumber)
+    piece(y,0,.34,.32,5.93,timber,box,lumber)
     for(const off of wireOffsets){
       piece(y+.54,off,.11,.94,.11,iron,round)
       for(let i=0;i<3;i++)piece(y+.62+i*.14,off,.405-i*.043,.12,.405-i*.043,i===1?0x617b78:0xadd0c2,round,glaze)

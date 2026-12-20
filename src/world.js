@@ -1,3 +1,4 @@
+import {heightGrid,landforms} from './landforms.js'
 import {front,desert} from './theaters.js'
 export const W=3600,H=2400, clamp=(x,l,h)=>Math.max(l,Math.min(h,x))
 export function random(seed){
@@ -16,7 +17,8 @@ export function bend(x,site){
   const fade=clamp((Math.abs(d)-100)/95,0,1)
   return fade*(11*Math.sin(d*.021+site.z)+7*Math.sin(x*.041)+8*Math.cos(x*.007+site.z*.2))
 }
-export const road=(x,z)=>Math.abs(z-lane(z).z-bend(x,lane(z)))<16||[-1090,-450,540,1230].some(a=>Math.abs(x-a-58*Math.sin(z*.006))<13)
+const crossings=[-1090,-450,540,1230]
+export const road=(x,z)=>Math.abs(z-lane(z).z-bend(x,lane(z)))<16||crossings.some(a=>Math.abs(x-a-58*Math.sin(z*.006))<13)
 export const forest=[],houses=[]
 const rand=random(front.seed)
 for(let i=0;i<front.woods;i++){
@@ -116,11 +118,48 @@ export function route(a,b){
   return []
 }
 
-// The strips next to both the road and the river are kept level for the bridges.
-export function altitude(x,z){
-  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
-  const bank=smooth((Math.abs(x-river(z))-78)/80)
-  const hills=smooth((Math.abs(z-lane(z).z)-112)/100)
-  const low=1.85*Math.sin(x*.038+z*.02)+1.18*Math.sin(z*.079-x*.021)+.68*Math.cos(z*.061+x*.096)
-  return bank*((1-hills)*low+hills*front.relief*(12+8*Math.sin(x*.024+z*.012)+7*Math.cos(z*.041-x*.008)+3.5*Math.sin(z*.073+x*.064)+1.7*Math.sin(x*.126-z*.089)))
+function countryside(){
+  const {step,nx,nz,level,around,foundations,grade,altitude}=heightGrid(W,H)
+  const normandy=front.id==='normandia'
+  const shape=landforms(random(normandy?194407:front.seed+194406),front.id)
+  // Place each village on a common low terrace so neighbouring foundations
+  // cannot cut into one another where the valley narrows.
+  const outskirts=new Float32Array(level.length).fill(1)
+  for(const {x,z,w,h} of houses)around(x,z,100,(k,u,v)=>{
+    const t=clamp((Math.hypot(u,v)-Math.hypot(w,h)*.5-7)/64,0,1)
+    outskirts[k]=Math.min(outskirts[k],t*t*(3-2*t))
+  })
+  for(let j=0;j<nz;j++){
+    const z=j*step-H/2,site=lane(z),bank=river(z),shift=58*Math.sin(z*.006)
+    for(let i=0;i<nx;i++){
+      const x=i*step-W/2
+      const d=Math.abs(z-site.z-bend(x,site))-16
+      let cross=Infinity
+      for(const a of crossings)cross=Math.min(cross,Math.abs(x-a-shift)-13)
+      if(normandy){
+        const t=clamp((Math.abs(x-bank)-80)/136,0,1)
+        const v=clamp((Math.abs(x)-98)/652,0,1),base=6+24*v*v*(3-2*v)
+        const h=shape(x,z,Math.min(d,cross))
+        level[j*nx+i]=t*t*(3-2*t)*(base+(h-base)*(.06+.94*outskirts[j*nx+i]))
+        continue
+      }
+      const t=clamp((Math.abs(x-bank)-78)/110,0,1)
+      const k=j*nx+i,h=shape(x,z,d)
+      const terrace=2.5+(h-2.5)*(.035+.965*outskirts[k])
+      const cut=clamp(1-cross/24,0,1)
+      level[k]=t*t*(3-2*t)*Math.max(.1,terrace*front.relief*(1-.23*cut*cut*(3-2*cut)))
+    }
+  }
+  for(const site of sites)around(site.bridge,site.z,160,(k,x,z)=>{
+    const t=clamp(Math.max(Math.abs(x)-106,Math.abs(z)-35)/48,0,1)
+    level[k]*=t*t*(3-2*t)
+  })
+  foundations(houses)
+  // A nearby foundation must never lift the ground under a bridge.
+  for(const site of sites)around(site.bridge,site.z,106,(k,x,z)=>{
+    if(Math.abs(z)<=35)level[k]=0
+  })
+  grade()
+  return altitude
 }
+export const altitude=countryside()

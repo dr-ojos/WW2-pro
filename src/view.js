@@ -1,3 +1,4 @@
+import {daylight} from './daylight.js'
 import {atmosphere} from './patina.js'
 import {bend} from './world.js'
 import {front,winter} from './theaters.js'
@@ -20,11 +21,7 @@ export function view(game){
   const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,1,6000)
   const hazeLayers=atmosphere(scene)
   scene.background=new T.Color(0x343c34)
-  const sun=new T.DirectionalLight(0xffebc4,2.45)
-  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
-  sun.shadow.bias=-.00024;sun.shadow.normalBias=.21
-  Object.assign(sun.shadow.camera,{near:1,far:4000})
-  scene.add(new T.HemisphereLight(0xe3edff,0xb8b5a5,1.54),sun,sun.target)
+  const light=daylight(scene)
   const landscape=terrain(scene,game.bays),effects=destruction(scene,landscape),works=positions(scene,game),buildings=installations(scene,game)
   const center={x:-305,z:2},shapes=[],ctx=$('overlay').getContext('2d'),map=$('map').getContext('2d')
   const bg=canvas(540,360)
@@ -160,11 +157,8 @@ export function view(game){
     const {x,z}=center,a=state.span/2,b=depth*sin/2
     Object.assign(cam,{left:-a,right:a,top:b,bottom:-b});cam.updateProjectionMatrix()
     const v=offset(0,2200*cos)
-    cam.position.set(x+v.x,2200*sin,z+v.z);cam.lookAt(x,0,z)
-    sun.position.set(x-920,1080,z-360);sun.target.position.set(x,0,z)
-    const l=Math.max(a,depth/2)*1.38+30
-    Object.assign(sun.shadow.camera,{left:-l,right:l,top:l,bottom:-l})
-    sun.shadow.camera.updateProjectionMatrix()
+    cam.position.set(x+v.x,2200*sin+layout.elevation,z+v.z);cam.lookAt(x,layout.elevation,z)
+    light.update(center,layout)
     landscape.clock.value=game.time
     landscape.grass.visible=k>1.65
     landscape.details(k)
@@ -225,5 +219,5 @@ export function view(game){
     }
     mini()
   }
-  return Object.assign(state,{renderer,scene,sun,landscape,draw,adjust,project,ground,shift,scale:()=>k})
+  return Object.assign(state,{renderer,scene,light,landscape,draw,adjust,project,ground,shift,scale:()=>k})
 }
