@@ -133,4 +133,24 @@ const water={x:river(134),z:134}
 frame(74,[shell(water.x,134)],water)
 frame(74.2,[],water)
 assert.equal(flames.instanceCount,0)
+// A direct roof hit has a flash and a sustained column even without a
+// change in damage stage. It must leave the soil below the building intact.
+const column=scene.getObjectByName('Columna de artillería').geometry
+assert.equal(column.instanceCount,0)
+village.impact=()=>null
+village.shellContact=()=>({id:7,y:38,source:10})
+const previousZ=p.getZ(k)
+frame(80,[shell(center.x,0)])
+assert.equal(p.getZ(k),previousZ)
+assert.equal(framesFor(2).length,1)
+assert(flames.attributes.base.getY(0)>38)
+frame(82)
+assert(column.instanceCount>5)
+frame(83,[shell(center.x,0)])
+assert(column.instanceCount>5)
+frame(91)
+assert(column.instanceCount>5)
+assert(column.attributes.origin.data.array.every(Number.isFinite))
+frame(100)
+assert.equal(column.instanceCount,0)
 console.log('Impactos, humo, llamas, brasas y extinción verificados en tierra, vehículos, casas, Volga.')

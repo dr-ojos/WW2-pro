@@ -10,6 +10,7 @@ import {surface,clamp,onBridge,random} from './world.js'
 import {impactGround,inWater} from './impact-ground.js'
 import {grenadeArt} from './grenade-art.js'
 import {blastPlumes} from './blast-plumes.js'
+import {feedTime,plumeLife} from './building-blast.js'
 
 export function destruction(scene,landscape){
   const ground=impactGround(scene,landscape.clock.ground,refitDebris)
@@ -65,7 +66,7 @@ export function destruction(scene,landscape){
       const angle=r()*Math.PI*2
       const end=radius*((j%8===0?.13:.48)+r()**2*(e.collapse?1.52:1.22))
       const x=e.x+Math.cos(angle)*end,z=e.z+Math.sin(angle)*end
-      const split=!e.water&&(e.collapse||e.deck||e.burning)&&r()<(e.collapse?.79:.59)
+      const split=!e.water&&(e.collapse||e.structure||e.deck||e.burning)&&r()<(e.collapse?.79:.59)
       const width=(.29+r()**2*(e.water?.92:2.08))*e.size
       const beam=split&&e.collapse&&j%4===0
       const tint=e.water?0xc7dde3:beam?0x63432e:split?
@@ -90,7 +91,8 @@ export function destruction(scene,landscape){
       const arc=u<.84?27*b.duration*b.duration*u*(.84-u):18*(u-.84)*(1-u)
       const y0=e.y+(e.collapse?8:0)
       const y1=b.land?ground.height(b.x,b.z)+b.height*.31:0
-      const y=y0+(y1-y0)*Math.min(1,u/.84)+arc
+      const fall=Math.min(1,u/.84)
+      const y=y0+(y1-y0)*(e.structure?fall*fall:fall)+arc
       const spin=(1-u)*b.duration*8
       const m=settled?rested[+b.split]:b.split?shard:rock
       fragment(m,x,y,z,b.width,b.height,b.length,spin+b.roll,b.angle+spin*.7,spin*1.5,b.tint)
@@ -126,6 +128,20 @@ export function destruction(scene,landscape){
         }
       }
     }
+    if(shell&&!water&&!event.face){
+      const structure=landscape.village.shellContact?.(e)
+      if(structure){
+        event.structure=structure
+        event.y=structure.y+.5
+        // After a second hit, the old column detaches and drifts while the
+        // new one grows from the fresh breach. Never restart the whole cloud.
+        for(const prior of events)if(prior.structure?.id===structure.id){
+          prior.stop=Math.min(prior.stop,when-prior.when)
+        }
+        event.stop=feedTime
+        event.life=plumeLife
+      }
+    }
     if(burning&&!water)event.fires=vehicleFires(event,e.yaw,e.kind)
     if(force&&water){
       landscape.water.impact(x,z,when,force*.036)
@@ -145,7 +161,9 @@ export function destruction(scene,landscape){
         scatter(collapse,19)
         events.push(collapse)
       }
-      if(!event.face)scatter(event,ground.mark(event))
+      if(event.structure){
+        scatter(event,22*event.size)
+      }else if(!event.face)scatter(event,ground.mark(event))
     }
     events.push(event)
   }
@@ -165,7 +183,8 @@ export function destruction(scene,landscape){
     }
     for(let i=events.length-1;i>=0;i--){
       const e=events[i],t=Math.max(0,game.time-e.when+alpha/30)
-      const visible=Math.abs(e.x-center.x)<span/2+100&&Math.abs(e.z-center.z)<depth/2+100
+      const margin=e.structure?240:100
+      const visible=Math.abs(e.x-center.x)<span/2+margin&&Math.abs(e.z-center.z)<depth/2+margin
       debris(e,t,visible)
       if(t>e.life){events.splice(i,1);continue}
       if(visible)burst(e,t,light)

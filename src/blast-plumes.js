@@ -1,3 +1,6 @@
+import {buildingBlast} from './building-blast.js'
+import dustBurst from '../assets/vfx/Explosion01-nofire_5x5.png'
+import drift from '../assets/vfx/WispySmoke03_8x8.png'
 import {shellImpact} from './shell-impact.js'
 import {flameLayer,detonation,firelight} from './flames.js'
 import * as T from 'three'
@@ -57,20 +60,25 @@ const fieldShader=`
       field.a*=smoothstep(-soft-.38,-soft+.28,field.a);
       return field;
     }
+    #ifdef STRUCTURAL_DUST
+      return sequence(atlas,vec2(5.),stamp,frame);
+    #else
     vec4 field=texture2D(atlas,stamp);
     field.a=mix(field.a,field.b,soft);
     return field;
+    #endif
   }`
 
-function layer(scene,atlas,fire){
+function layer(scene,atlas,fire,structure=false){
   const quad=new T.PlaneGeometry(),g=new T.InstancedBufferGeometry()
   g.index=quad.index;g.setAttribute('position',quad.attributes.position);g.setAttribute('uv',quad.attributes.uv)
-  const capacity=fire?640:2400
+  const capacity=fire?640:structure?1024:2400
   const buffer=new T.InstancedInterleavedBuffer(new Float32Array(capacity*12),12).setUsage(T.DynamicDrawUsage)
   for(const [i,key] of ['origin','shape','tint'].entries())g.setAttribute(key,new T.InterleavedBufferAttribute(buffer,4,i*4))
   const m=new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:fire?T.AdditiveBlending:T.NormalBlending,
-    uniforms:{atlas:{value:atlas},wisps:{value:fire?null:sheet(wisps)}},
+    defines:structure?{STRUCTURAL_DUST:1}:{},
+    uniforms:{atlas:{value:atlas},wisps:{value:fire?null:sheet(structure?drift:wisps)}},
     vertexShader:`
       attribute vec4 origin,shape,tint;
       varying vec2 stamp;
@@ -80,7 +88,11 @@ function layer(scene,atlas,fire){
         vec4 center=viewMatrix*vec4(origin.xyz,1.);
         float c=cos(shape.z),s=sin(shape.z);
         center.xy+=mat2(c,s,-s,c)*(position.xy*shape.xy);
-        stamp=shape.w<0.?uv:vec2((origin.w+uv.x)*.25,uv.y);
+        #ifdef STRUCTURAL_DUST
+          stamp=uv;
+        #else
+          stamp=shape.w<0.?uv:vec2((origin.w+uv.x)*.25,uv.y);
+        #endif
         frame=origin.w;
         pigment=tint;
         soft=shape.w;
@@ -100,22 +112,26 @@ function layer(scene,atlas,fire){
             float light=.21+3.6*field.r*field.r;
             gl_FragColor=vec4(pigment.rgb*light,alpha);
           }else{
-            gl_FragColor=vec4(pigment.rgb*(.15+1.74*field.r*field.r),alpha);
+            #ifdef STRUCTURAL_DUST
+              gl_FragColor=vec4(pigment.rgb*(.25+1.65*field.r),alpha);
+            #else
+              gl_FragColor=vec4(pigment.rgb*(.15+1.74*field.r*field.r),alpha);
+            #endif
           }
         `}
         #include <colorspace_fragment>
       }`
   })
   const mesh=new T.Mesh(g,m)
-  mesh.name=fire?'Fuego':'Humo y polvo'
-  mesh.frustumCulled=false;mesh.renderOrder=fire?5:3
+  mesh.name=fire?'Fuego':structure?'Columna de artillería':'Humo y polvo'
+  mesh.frustumCulled=false;mesh.renderOrder=fire?5:structure?3.5:3
   if(!fire){
     // Face the same billows to the sun during the depth pass. Dithered
     // coverage lets light filter through the thinning plume onto any surface.
     mesh.castShadow=true
     m.shadowSide=T.FrontSide
     mesh.customDepthMaterial=new T.ShaderMaterial({
-      uniforms:m.uniforms,vertexShader:m.vertexShader,
+      defines:m.defines,uniforms:m.uniforms,vertexShader:m.vertexShader,
       fragmentShader:`
         ${fieldShader}
         void main(){
@@ -132,7 +148,7 @@ function layer(scene,atlas,fire){
   function puff(x,y,z,w,h,opacity,tint,angle,soft=0,tile=0){
     if(opacity<.009||count>=capacity)return
     const o=count++*12,a=buffer.array
-    a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=soft<0.?tile%64:tile%4
+    a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=soft<0.?tile%64:structure?Math.min(24,tile):tile%4
     a[o+4]=w;a[o+5]=h;a[o+6]=angle;a[o+7]=soft
     color.set(tint).toArray(a,o+8);a[o+11]=opacity
   }
@@ -149,6 +165,8 @@ function layer(scene,atlas,fire){
 export function blastPlumes(scene){
   const flames=flameLayer(scene)
   const atlas=billows(),smoke=layer(scene,atlas,false),fire=layer(scene,atlas,true)
+  // Keep a separate budget for long-lived columns during a full barrage.
+  const roof=layer(scene,sheet(dustBurst),false,true)
   const dust=desert?0xdcb386:winter?0xe4e6e7:0xb89c7a
   // Negative softness selects animated soot. Each parcel erodes and
   // rolls through the simulation at its own rate, including in shadows.
@@ -202,6 +220,10 @@ export function blastPlumes(scene){
       smoke(x+t,y+t,z,width,width*(e.tracked?.41:.65),fade*.4,dust,.2+t,.42)
       return
     }
+    if(e.structure){
+      buildingBlast(e,t,roof,fire,flames,light)
+      return
+    }
     if(e.ordnance){
       shellImpact(e,t,smoke,fire,flames,light,dust)
       if(!water&&!e.face)column(e,t,fade)
@@ -252,5 +274,5 @@ export function blastPlumes(scene){
     column(e,t,fade)
     firelight(flames,fire,e,t,light)
   }
-  return {smoke,fire,flames,burst,flush(){smoke.flush();flames.flush();fire.flush()}}
+  return {smoke,fire,flames,burst,flush(){smoke.flush();roof.flush();flames.flush();fire.flush()}}
 }

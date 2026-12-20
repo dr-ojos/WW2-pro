@@ -3,7 +3,7 @@ import {architecture,facadeDetail,skyline} from './quarters.js'
 import {masonry,brokenStone} from './masonry.js'
 import * as T from 'three'
 import {surfaces} from './shot-contact.js'
-import {dimensions,labels,windowCount,storeys,worldPoint,facadeLimits} from './stalingrad-map.js'
+import {dimensions,labels,windowCount,storeys,worldPoint,facadeLimits,wallDistance} from './stalingrad-map.js'
 import {random,altitude} from './world.js'
 import {wear} from './weather-map.js'
 import {deepenShade} from './shade.js'
@@ -517,6 +517,23 @@ export function specimenBlock(i,stage=0){
 }
 export function cityScene(scene,game,fallout){
   const windows=windowFires(scene)
+  // Sample the intact roof before sync swaps it for the damaged model.
+  // Splash damage alone doesn't mean that the round struck a building.
+  const contacts=new WeakMap(),ray=new T.Raycaster()
+  ray.ray.direction.set(0,-1,0)
+  function surfaceHeight(b,e){
+    const base=b.root.position.y
+    b.root.updateWorldMatrix(true,true)
+    ray.ray.origin.set(e.x,base+b.eave+2,e.z)
+    return ray.intersectObject(b.root)[0]?.point.y??base+1
+  }
+  function shellContact(e){
+    for(const b of buildings){
+      if(b.stage===2||wallDistance(b,e.x,e.z)>0)continue
+      return {id:b.id,y:surfaceHeight(b,e)}
+    }
+    return null
+  }
   function sync(b){
     const data=game.blocks[b.id],open=!!data.occupant
     if(b.root&&b.stage===data.stage&&b.open===open)return
@@ -579,7 +596,17 @@ export function cityScene(scene,game,fallout){
       }
       return buildings[damage[0]]
     },
+    shellContact(e){
+      const hit=contacts.get(e)
+      // The dust starts at the original roof. Feed the smoke from the
+      // remaining slab or debris below it, even after a total collapse.
+      if(hit)hit.source=surfaceHeight(buildings[hit.id],e)
+      return hit
+    },
     update(t){
+      for(const e of game.effects||[]){
+        if(e.type==='shell'&&!contacts.has(e))contacts.set(e,shellContact(e))
+      }
       fallout?.update(t)
       for(const b of buildings)sync(b)
     }

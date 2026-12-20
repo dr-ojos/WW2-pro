@@ -3,11 +3,10 @@ import * as T from 'three'
 // Shared by the visible and depth passes. Keep the moving pressure fronts
 // in world coordinates even while their direction slowly veers.
 const weather={value:new T.Vector4()}
-export function windAt(time){
+export function windAt(time,out=weather.value){
   const angle=.34+.19*Math.sin(.34*time)+.105*Math.sin(.73*time+.7)
   const strength=.83+.15*Math.sin(.46*time-.6)+.10*Math.sin(.27*time+1.2)
-  weather.value.set(time,Math.cos(angle),Math.sin(angle),strength)
-  return weather.value
+  return out.set(time,Math.cos(angle),Math.sin(angle),strength)
 }
 
 // A narrow front separated by long lulls. Use the same phase for the CPU
